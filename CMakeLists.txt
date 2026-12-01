@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(Kleiotide VERSION 0.30.5 LANGUAGES CXX)
+project(Kleiotide VERSION 0.31.1 LANGUAGES CXX)
 if(POLICY CMP0177)
   cmake_policy(SET CMP0177 NEW)
 endif()
@@ -22,8 +22,11 @@ else()
   target_compile_options(kleiotide_core PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 include(CTest)
-target_sources(kleiotide_core PRIVATE src/core/trace_linking.cpp src/core/merge.cpp src/core/identity_groups.cpp)
+target_sources(kleiotide_core PRIVATE src/core/partitions.cpp src/core/concatenation.cpp src/core/trace_linking.cpp src/core/merge.cpp src/core/identity_groups.cpp)
 if(BUILD_TESTING)
+  add_executable(kleiotide_partition_tests tests/partition_tests.cpp)
+  target_link_libraries(kleiotide_partition_tests PRIVATE kleiotide_core)
+  add_test(NAME partitions COMMAND kleiotide_partition_tests)
   add_executable(kleiotide_trace_linking_tests tests/trace_linking_tests.cpp)
   target_link_libraries(kleiotide_trace_linking_tests PRIVATE kleiotide_core)
   add_test(NAME trace_linking COMMAND kleiotide_trace_linking_tests)
@@ -121,6 +124,8 @@ if(KLEIOTIDE_BUILD_GUI)
     src/gui/local_blast.cpp
     src/gui/spart.cpp
     src/gui/table_io.cpp
+    src/gui/partitions_dialog.cpp
+    src/gui/partition_workflows.cpp
     src/gui/zip_entry.cpp
     src/gui/update_check.cpp
     src/gui/table_export.cpp
@@ -268,7 +273,7 @@ if(KLEIOTIDE_BUILD_GUI)
     kleiotide_workflow(mafft_fixture)
     kleiotide_workflow(blast_fixture)
     set(release_workflows abif_import_check save_safety_check identity_group_check translation_check
-        translation_controls_check merge_check abif_export_check collapse_check distance_check mafft_check stage0191_check settings_check release_fixes_check blast_trace_check local_blast_check exchange_gui_check auto_preview_check update0292_check update0294_check update0295_check double_peak_check)
+        translation_controls_check merge_check abif_export_check collapse_check distance_check mafft_check stage0191_check settings_check release_fixes_check blast_trace_check local_blast_check exchange_gui_check auto_preview_check update0292_check update0294_check update0295_check double_peak_check partition_ui_check)
     foreach(workflow IN LISTS release_workflows)
       kleiotide_workflow(${workflow})
       set(workflow_test_name "gui.${workflow}")
@@ -293,6 +298,9 @@ if(KLEIOTIDE_BUILD_GUI)
       elseif(workflow STREQUAL "mafft_check")
         add_dependencies(kleiotide_mafft_check kleiotide_mafft_fixture)
         add_test(NAME ${workflow_test_name} COMMAND kleiotide_${workflow} $<TARGET_FILE:kleiotide_mafft_fixture>)
+      elseif(workflow STREQUAL "partition_ui_check")
+        add_dependencies(kleiotide_partition_ui_check kleiotide_mafft_fixture)
+        add_test(NAME ${workflow_test_name} COMMAND kleiotide_${workflow} "${workflow_output}" $<TARGET_FILE:kleiotide_mafft_fixture>)
       else()
         add_test(NAME ${workflow_test_name} COMMAND kleiotide_${workflow} "${workflow_output}")
       endif()

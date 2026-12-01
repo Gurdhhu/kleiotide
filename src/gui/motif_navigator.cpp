@@ -16,9 +16,8 @@ MotifNavigator::MotifNavigator(QWidget* parent):QWidget(parent){
     auto* top=new QHBoxLayout;layout->addLayout(top);top->addWidget(new QLabel("Nucleotide motif",this));
     query_=new QLineEdit(this);query_->setObjectName("motifQuery");query_->setPlaceholderText("Nucleotide / IUPAC motif");query_->setClearButtonEnabled(true);top->addWidget(query_,1);
     scope_=new QComboBox(this);scope_->setObjectName("motifScope");scope_->addItems({"All nucleotide sequences","Selected sequence names"});top->addWidget(scope_);
-    find_=new QPushButton("Find",this);find_->setObjectName("motifFind");top->addWidget(find_);
-    previous_=new QPushButton("Previous",this);previous_->setObjectName("motifPrevious");previous_->setToolTip("Previous overlapping hit (Shift+F3)");top->addWidget(previous_);
-    next_=new QPushButton("Next",this);next_->setObjectName("motifNext");next_->setToolTip("Next overlapping hit (F3)");top->addWidget(next_);
+    find_=new QPushButton("Find",this);find_->setObjectName("motifFind");find_->setToolTip("Find the first match, or go to the next match if the search is unchanged.");find_->setToolTip("Find the first match after a change. Click again to go to the next match.");top->addWidget(find_);
+    previous_=new QPushButton("Previous",this);previous_->setObjectName("motifPrevious");previous_->setToolTip("Go back one match (Shift+F3).");top->addWidget(previous_);
     auto* options=new QHBoxLayout;layout->addLayout(options);
     ignoreGaps_=new QCheckBox("Ignore gaps",this);ignoreGaps_->setObjectName("motifIgnoreGaps");ignoreGaps_->setChecked(true);ignoreGaps_->setToolTip("Ignore open/locked gaps in the query and rows. Otherwise match aligned gap types exactly; dot means open gap.");
     reverse_=new QCheckBox("Include reverse complement",this);reverse_->setObjectName("motifReverse");
@@ -30,9 +29,9 @@ MotifNavigator::MotifNavigator(QWidget* parent):QWidget(parent){
     options->addStretch();
     cancel_=new QPushButton("Cancel search",this);cancel_->setObjectName("motifCancel");options->addWidget(cancel_);
     counts_=new QLabel("No completed search",this);counts_->setObjectName("motifCounts");counts_->setTextFormat(Qt::PlainText);counts_->setToolTip("Total counts unique aligned intervals. A both-strand interval contributes to Forward and Reverse, but only once to Total.");layout->addWidget(counts_);
-    result_=new QLabel("Find selects the first match and shades all matches. Next/Previous select each hit.",this);result_->setObjectName("motifResult");result_->setWordWrap(true);result_->setTextFormat(Qt::PlainText);layout->addWidget(result_);
-    connect(find_,&QPushButton::clicked,this,[this]{search(false,true);});connect(query_,&QLineEdit::returnPressed,this,[this]{search(false,true);});
-    connect(next_,&QPushButton::clicked,this,[this]{next();});connect(previous_,&QPushButton::clicked,this,[this]{next(true);});
+    result_=new QLabel("Find selects the first match. Click Find again for the next match, or Previous to go back.",this);result_->setObjectName("motifResult");result_->setWordWrap(true);result_->setTextFormat(Qt::PlainText);layout->addWidget(result_);
+    connect(find_,&QPushButton::clicked,this,[this]{next();});connect(query_,&QLineEdit::returnPressed,this,[this]{next();});
+    connect(previous_,&QPushButton::clicked,this,[this]{next(true);});
     connect(cancel_,&QPushButton::clicked,this,[this]{cancel();});
     connect(query_,&QLineEdit::textChanged,this,[this]{invalidate("Search settings changed. Choose Find.");});
     connect(scope_,&QComboBox::currentIndexChanged,this,[this]{invalidate("Search scope changed. Choose Find.");});
@@ -48,7 +47,7 @@ void MotifNavigator::update_controls(){
     const bool ready=available_&&!searching_;
     for(auto* control:std::initializer_list<QWidget*>{query_,scope_,ignoreGaps_,reverse_,compatible_,regex_,wrap_,excludeNOnly_})control->setEnabled(ready);
     compatible_->setEnabled(ready&&!regex_->isChecked());
-    for(auto* button:{find_,previous_,next_})button->setEnabled(ready&&!query_->text().trimmed().isEmpty());
+    for(auto* button:{find_,previous_})button->setEnabled(ready&&!query_->text().trimmed().isEmpty());
     cancel_->setEnabled(searching_);
 }
 void MotifNavigator::invalidate(const QString& message,bool clear){cancel();dirty_=true;
@@ -61,21 +60,25 @@ void MotifNavigator::set_document(std::shared_ptr<const Document> document,const
     document_=std::move(document);revision_=document_?document_->state_id():0;selected_=selected;
     if(changed||scopeChanged)invalidate(changed?"Document changed. Choose Find to refresh the search.":"Selected sequence names changed. Choose Find.",changed);
 }
-void MotifNavigator::next(bool backwards){search(backwards,false);}
+void MotifNavigator::next(bool backwards){search(backwards);}
 void MotifNavigator::show_current(bool wrapped){
     if(!index_||!index_->total)return;
     hit_=index_->at(current_);const auto& row=document_->sequence(hit_->id);
+    auto name=QString::fromUtf8(row.name.c_str());
+    if (const auto id=document_->partition_at(hit_->match.start))
+        for (const auto& part : document_->partitions()) if (part.id==id)
+            name+=QString(" · %1").arg(QString::fromStdString(part.name));
     result_->setText(QString("%1Match %2 of %3 · %4 · columns %5–%6 · %7").arg(wrapped?"Wrapped · ":"")
-        .arg(static_cast<qulonglong>(current_+1)).arg(static_cast<qulonglong>(index_->total)).arg(QString::fromUtf8(row.name.c_str()))
+        .arg(static_cast<qulonglong>(current_+1)).arg(static_cast<qulonglong>(index_->total)).arg(name)
         .arg(static_cast<qulonglong>(hit_->match.start+1)).arg(static_cast<qulonglong>(hit_->match.start+hit_->match.width))
         .arg(hit_->match.bothStrands?"both strands":hit_->match.reversed?"reverse complement":"forward"));
     if(highlighted)highlighted(hit_);
     if(select_requested)select_requested(*hit_);
 }
-void MotifNavigator::search(bool backwards,bool restart){
+void MotifNavigator::search(bool backwards){
     if(!available_||searching_||!document_)return;
     const auto text=query_->text().toUtf8().toStdString();if(text.empty()){focus_query();return;}
-    if(!restart&&!dirty_&&index_){if(!index_->total)return;bool wrapped=false;
+    if(!dirty_&&index_){if(!index_->total)return;bool wrapped=false;
         if(backwards){if(current_)--current_;else if(wrap_->isChecked()){current_=index_->total-1;wrapped=true;}else{result_->setText("No previous match; wrap is off. Current match retained.");return;}}
         else{if(current_+1<index_->total)++current_;else if(wrap_->isChecked()){current_=0;wrapped=true;}else{result_->setText("No next match; wrap is off. Current match retained.");return;}}
         show_current(wrapped);return;}

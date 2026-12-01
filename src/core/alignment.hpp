@@ -1,6 +1,7 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -15,6 +16,7 @@
 namespace kleiotide {
 using SequenceId = std::uint64_t;
 using GroupId = std::uint64_t;
+using PartitionId = std::uint64_t;
 struct SequenceGroup {GroupId id=0;std::string name;std::uint32_t color=0;
     bool operator==(const SequenceGroup&)const=default;};
 bool is_gap(char symbol) noexcept;
@@ -37,6 +39,20 @@ struct CellRange {
     bool operator==(const CellRange&) const=default;
 };
 
+struct Partition {
+    PartitionId id = 0;
+    std::string name;
+    std::size_t width = 0;
+    TranslationSettings translation;
+    bool operator==(const Partition&) const = default;
+};
+
+struct TraceSpan {
+    std::size_t start = 0, width = 0;
+    std::shared_ptr<const TraceLink> link;
+    bool operator==(const TraceSpan&) const = default;
+};
+
 struct Record {
     std::string name; // Complete UTF-8 FASTA header, without '>'.
     std::string symbols;
@@ -45,6 +61,8 @@ struct Record {
     RowRepresentation representation = RowRepresentation::AlignedSymbols;
     GroupId groupId=0;
     std::shared_ptr<const ProteinLayout> protein={};
+    std::vector<TraceSpan> traceSpans={};
+    std::vector<CellRange> cellMarks={};
 };
 
 class SequenceBuffer {
@@ -76,6 +94,7 @@ struct Sequence {
     GroupId groupId=0;
     std::shared_ptr<const ProteinLayout> protein={};
     std::vector<CellRange> cellMarks={};
+    std::vector<TraceSpan> traceSpans={};
 };
 
 class Document {
@@ -95,6 +114,8 @@ public:
     void append(std::vector<Record> records);
     const TranslationSettings& translation_settings()const{return translation_;}
     void set_translation_settings(TranslationSettings);
+    const TranslationSettings& partition_translation(PartitionId) const;
+    void set_partition_translation(PartitionId,TranslationSettings);
     std::vector<SequenceId> insert_translations(std::vector<Record>,const std::vector<SequenceId>& sources);
     void replace_protein(SequenceId,std::size_t start,std::size_t count,std::string_view aminoAcids);
     void insert_records(std::vector<Record>,std::size_t position,std::optional<std::vector<SequenceGroup>> catalog={});
@@ -130,6 +151,30 @@ public:
         std::shared_ptr<const std::vector<CellTransfer>> transfers={}; };
     enum class Transform { LockGaps, UnlockGaps, Degap, Unalign, Uppercase, Lowercase, ReverseComplement };
     struct ColumnRange { std::size_t start=0,width=0; };
+    const std::vector<Partition>& partitions() const noexcept { return partitions_; }
+    std::optional<PartitionId> partition_at(std::size_t column) const noexcept;
+    ColumnRange partition_range(PartitionId id) const;
+    // Make a regular, partition-local document with the original row IDs.
+    Document slice_columns(ColumnRange range, TranslationSettings settings={},
+                           const std::vector<SequenceId>* rows=nullptr) const;
+    Document partition_document(PartitionId id) const;
+    void restore_partitions(std::vector<Partition> partitions);
+    void split_partition(std::size_t column, std::string left, std::string right);
+    void rename_partition(PartitionId id, std::string name);
+    void merge_partitions(PartitionId left, PartitionId right, std::string name);
+    void reorder_partitions(const std::vector<PartitionId>& ordered);
+    void delete_partitions(const std::vector<PartitionId>& removed);
+    void clear_partitions();
+    void adopt_partition_layout(const Document& source);
+    void apply_partition(PartitionId id, const Document& source, bool keepWidth=false);
+    void add_partition_records(PartitionId id,std::vector<Record> records,std::size_t position,bool fillMissing=false);
+    void replace_in_partition(PartitionId,const Replacement&);
+    std::optional<TraceSpan> trace_span(SequenceId id, std::size_t column) const;
+    Sequence trace_sequence(SequenceId id, const TraceSpan& span) const;
+    void change_trace_span(SequenceId,std::size_t start,std::shared_ptr<const TraceLink>);
+    void clear_partition_segments(PartitionId,const std::vector<SequenceId>&);
+    std::optional<PartitionId> edit_partition_scope() const { return editPartitionScope_; }
+    void set_edit_partition_scope(std::optional<PartitionId> id) { editPartitionScope_=id; }
     void replace_many(const std::vector<Replacement>& edits,std::optional<ColumnRange> erasedColumns={});
     void erase_columns(std::size_t start,std::size_t width);
     // Shift a rigid fragment, consuming external open gaps and pushing other content.
@@ -197,7 +242,10 @@ private:
     struct GroupPatch {std::vector<SequenceGroup> other;std::vector<GroupAssignment> assignments;GroupId next;};
     struct RowOrder { std::size_t count;std::vector<std::pair<std::size_t,std::size_t>> swaps; };
     struct TranslationPatch {TranslationSettings other;};
-    using Edit = std::variant<TranslationPatch, TextPatch, RowSplice, NamePatch, RowOrder, KindPatch, GroupPatch>;
+    struct PartitionPatch {std::vector<Partition> other;};
+    struct SpanPatch {SequenceId id;std::vector<TraceSpan> other;};
+    struct MarksPatch {SequenceId id;std::vector<CellRange> other;};
+    using Edit = std::variant<TranslationPatch, PartitionPatch, SpanPatch, MarksPatch, TextPatch, RowSplice, NamePatch, RowOrder, KindPatch, GroupPatch>;
     struct Command {
         std::vector<Edit> edits;
         std::uint64_t before = 0;
@@ -230,6 +278,13 @@ private:
     std::array<ContentChange,64> contentChanges_{};
     std::size_t contentChangeCount_=0,contentChangeNext_=0;
     void record_content_change(const Command&,std::uint64_t before,std::uint64_t after) noexcept;
+    void replace_layout(std::vector<Partition> partitions, const std::vector<ColumnRange>& ranges);
+    void edit_partition(PartitionId, const std::function<void(Document&)>&, bool keepWidth);
+    std::optional<PartitionId> partition_for_edit(std::size_t start,std::size_t width) const;
+    std::vector<TraceSpan> edited_trace_spans(const Sequence&,const Replacement&,std::string_view after) const;
+    void validate_partitions(const std::vector<Partition>&) const;
+    std::vector<Partition> partitions_;
+    std::optional<PartitionId> editPartitionScope_;
     TranslationSettings translation_;
     std::vector<Sequence> rows_;
     RowIndex rowIndex_;

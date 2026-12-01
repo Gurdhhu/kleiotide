@@ -71,6 +71,7 @@ private:
 QString export_abif_dialog(std::shared_ptr<const Document> source,SequenceId preferred,QWidget* parent){ExportDialog dialog(std::move(source),preferred,parent);dialog.exec();return dialog.destination;}
 void MainWindow::export_trace(){
     if(busy_)return;
-    auto preferred=traces_->canvas()->sequence_id();const auto selected=view_->selected_ids();if(selected.size()==1&&document_->sequence(selected[0]).trace)preferred=selected[0];set_busy(true,"Exporting edited trace…");const auto destination=export_abif_dialog(document_,preferred,this);set_busy(false);if(!destination.isEmpty())statusBar()->showMessage("Exported edited AB1: "+destination,12000);
+    const auto source=trace_export_scope("Choose trace export partition",false);if(!source)return;
+    auto preferred=source==document_?traces_->canvas()->sequence_id():SequenceId{0};const auto selected=view_->selected_ids();if(selected.size()==1&&document_->sequence(selected[0]).trace)preferred=selected[0];set_busy(true,"Exporting edited trace…");const auto destination=export_abif_dialog(source,preferred,this);set_busy(false);if(!destination.isEmpty())statusBar()->showMessage("Exported edited AB1: "+destination,12000);
 }
 }

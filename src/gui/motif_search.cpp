@@ -57,9 +57,10 @@ MotifSearchResult search_motifs(const Document& document,std::string_view text,M
         check();if(row.kind!=RowKind::Nucleotide||(scope&&!included.contains(row.id)))continue;
         if(row.symbols.size()>16000000)throw std::runtime_error("Regex row exceeds the 16-million-column working limit. Use literal search or a smaller scope.");
         if(excludeNOnly)filter.build(row.symbols.text(),check);
-        QString subject;subject.reserve(static_cast<qsizetype>(row.symbols.size()));std::vector<std::size_t> columns;columns.reserve(row.symbols.size());
-        for(std::size_t c=0;c<row.symbols.size();++c){if((c&4095)==0)check();const auto symbol=row.symbols.text()[c];if(!options.ignoreGaps||!is_gap(symbol)){subject+=QChar::fromLatin1(symbol);columns.push_back(c);}}
         std::vector<MotifMatch> hits;
+        const auto searchRange=[&](std::size_t begin,std::size_t end) {
+        QString subject;subject.reserve(static_cast<qsizetype>(end-begin));std::vector<std::size_t> columns;columns.reserve(end-begin);
+        for(std::size_t c=begin;c<end;++c){if((c&4095)==0)check();const auto symbol=row.symbols.text()[c];if(!options.ignoreGaps||!is_gap(symbol)){subject+=QChar::fromLatin1(symbol);columns.push_back(c);}}
         auto scan=[&](const QString& input,bool reversed){
             // Subjects are constructed solely from validated ASCII symbols.
             // Avoid revalidating the entire UTF-16 subject for every overlap.
@@ -79,6 +80,12 @@ MotifSearchResult search_motifs(const Document& document,std::string_view text,M
         if(options.reverseComplement){const bool rna=subject.contains('U',Qt::CaseInsensitive)&&!subject.contains('T',Qt::CaseInsensitive);
             std::reverse(subject.begin(),subject.end());for(qsizetype c=0;c<subject.size();++c){if((c&4095)==0)check();const char base=subject[c].toLatin1();subject[c]=QChar::fromLatin1(rna&&(base=='A'||base=='a')?(base=='a'?'u':'U'):trace_complement(base));}
             scan(subject,true);}
+        };
+        if (document.partitions().empty()) searchRange(0,row.symbols.size());
+        else {
+            std::size_t start=0;
+            for (const auto& part:document.partitions()) { searchRange(start,start+part.width);start+=part.width; }
+        }
         check();std::sort(hits.begin(),hits.end(),[](const auto& a,const auto& b){return a.start<b.start||(a.start==b.start&&a.width<b.width);});
         for(std::size_t i=0;i<hits.size();){if((i&4095)==0)check();auto hit=hits[i++];
             while(i<hits.size()&&hits[i].start==hit.start&&hits[i].width==hit.width){hit.bothStrands=hit.bothStrands||hits[i].reversed!=hit.reversed;++i;}

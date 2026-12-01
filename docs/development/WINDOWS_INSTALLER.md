@@ -1,6 +1,6 @@
 # Windows installer preparation
 
-For Kleiotide **0.30.5**, use a fresh Qt/MSVC x64 Release build and the exact matching Kleiotide_0.30.5_Source_For_Installer.zip. Set KLEIOTIDE_INSTALLER_REVISION=1 for the first installer attempt of this application version. The test-installer target runs the full 52-test release suite before staging deployment. Native acceptance is tracked separately in [WINDOWS_ACCEPTANCE.md](WINDOWS_ACCEPTANCE.md).
+For Kleiotide **0.31.1**, use a fresh Qt/MSVC x64 Release build and the exact matching `Kleiotide_0.31.1_Source_For_Installer.zip`. Set `KLEIOTIDE_INSTALLER_REVISION=1` for the first installer attempt of this application version. With release checks enabled, the installer targets run the full 54-test suite before staging deployment. Native acceptance is tracked separately in [WINDOWS_ACCEPTANCE.md](WINDOWS_ACCEPTANCE.md).
 
 The selected kit must provide Qt Widgets, Concurrent, Network and windeployqt. Windows deployment verifies Qt6Network.dll and tls/qschannelbackend.dll, using Schannel rather than assuming OpenSSL is installed on a recipient's machine. Build scripts do not download packaging inputs automatically.
 
@@ -18,7 +18,7 @@ Use **Open Windows Default Apps** at the end to choose the double-click handler.
 ## What the test installer does
 
 - Installs an x64 MSVC Release build for Windows 10 (1809+) / Windows 11 under
-  `C:\Program Files\Kleiotide Test 0.30.5-1`, with a Start menu shortcut and
+  `C:\Program Files\Kleiotide Test 0.31.1-1`, with a Start menu shortcut and
   Windows Settings > Apps uninstall entry. Administrator approval is required.
 - Deploys Qt DLLs/plugins using the selected application kit's `windeployqt`.
   Colleagues need neither Qt Creator nor a Qt development installation.
@@ -72,7 +72,11 @@ Publish Windows x64 setup as a release asset. For a tag such as `v0.30.5-rc1`, t
    source archive. Custom/patched Qt builds require their actual matching source
    and a separate packaging review; this workflow assumes the stock Qt kit.
 4. Keep the complete **Kleiotide installer-preparation source ZIP** you downloaded.
-   The script checks its contents against the source being built and embeds it.
+   It contains a top-level `Kleiotide_0.31.1/` directory. Extract that ZIP to get
+   the source to build and set `KLEIOTIDE_SOURCE_ARCHIVE` to the same ZIP. The
+   installer checks its entries against the working tree before embedding it.
+   To package an edited source tree, generate a fresh ZIP from that tree with
+   `python tools/package_source.py ../Kleiotide_0.31.1_Source_For_Installer.zip`.
 
 Sources must accompany distribution, including colleague testing. Keep the
 whole generated release folder together when transferring it offline, or make
@@ -89,7 +93,7 @@ provide the source for the bundled Qt libraries.
    execution-policy change is needed. Organisation policy still applies.
 2. Open its `CMakeLists.txt`, select the same **Qt 6.5.3 / MSVC2022 64 bit** kit
    and **Release**. Use a fresh build directory. Qt Creator's own Qt version is unrelated to the DLLs needed by this build.
-   A short build path such as `C:\Kleiotide-build\0.30.5` avoids Windows path
+   A short build path such as `C:\Kleiotide-build\0.31.1` avoids Windows path
    length problems while staging the original third-party notice paths.
 3. Keep `BUILD_TESTING=ON` and `KLEIOTIDE_BUILD_RELEASE_CHECKS=ON`.
 4. Run CMake. In Projects > Build Settings > CMake, set the following variables
@@ -97,7 +101,7 @@ provide the source for the bundled Qt libraries.
 
    | Variable | Example value |
    | --- | --- |
-   | `KLEIOTIDE_SOURCE_ARCHIVE` | `C:/Kleiotide-packaging/Kleiotide_0.30.5_Source_For_Installer.zip` |
+   | `KLEIOTIDE_SOURCE_ARCHIVE` | `C:/Kleiotide-packaging/Kleiotide_0.31.1_Source_For_Installer.zip` |
    | `KLEIOTIDE_QT_SOURCE_ARCHIVE` | `C:/Kleiotide-packaging/qt-everywhere-src-6.5.3.zip` |
    | `KLEIOTIDE_VC_REDIST` | `C:/Kleiotide-packaging/vc_redist.x64.exe` |
 
@@ -114,10 +118,10 @@ The **Compile Output** ends with the setup filename and release-folder path.
 Inside the build directory, find:
 
 ```text
-test-installers/Kleiotide_0.30.5_test1/
+test-installers/Kleiotide_0.31.1_test1/
 ```
 
-For an RC, the equivalent folder is `release-installers/Kleiotide_0.30.5_rc1/`.
+For an RC, the equivalent folder is `release-installers/Kleiotide_0.31.1_rc1/`.
 
 It contains the `...Windows_x64_Setup.exe`, matching Kleiotide/Qt source ZIPs,
 `READ-ME.txt`, `BUILD-MANIFEST.json` and `SHA256SUMS.txt`. The manifest records

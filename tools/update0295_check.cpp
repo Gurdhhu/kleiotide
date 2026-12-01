@@ -210,8 +210,10 @@ int main(int argc,char** argv) {
         view->select_fragment({{4},2,1});
         require(canvas->sequence_id()==0,"Untraced residue clears chromatogram");
         view->select_ids({1});
+        require(canvas->sequence_id()==1&&canvas->focused_column()==2&&view->fragment()&&view->fragment()->ids.front()==4,
+                "One selected name previews its chromatogram without moving the residue selection");
         view->clear_residue_selection();
-        require(canvas->sequence_id()==0,"Name selection alone leaves chromatogram blank");
+        require(canvas->sequence_id()==0,"Explicit residue selection clear leaves the chromatogram blank");
         child<QComboBox>(window,"traceSequence")->setCurrentIndex(1);
         require(canvas->sequence_id()==2&&view->fragment()&&view->fragment()->ids.front()==2,"Dropdown selects traced sequence");
 

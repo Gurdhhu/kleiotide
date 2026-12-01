@@ -225,6 +225,7 @@ private:
 }
 std::optional<SequenceId> merge_sequences_dialog(std::shared_ptr<Document> source,const std::vector<SequenceId>& selected,MergeMode mode,QWidget* parent){MergeDialog dialog(std::move(source),selected,mode,parent);dialog.exec();return dialog.appended;}
 void MainWindow::merge_sequences(bool findOverlap){
+    if (!document_->partitions().empty()) return;
     if(busy_)return;
     const auto selected=view_->selected_ids();if(selected.size()<2)return;set_busy(true,"Preparing merge…");
     const auto id=merge_sequences_dialog(document_,selected,findOverlap?MergeMode::ExactOverlap:MergeMode::Aligned,this);

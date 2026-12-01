@@ -18,6 +18,10 @@ public:
 private:
     std::shared_ptr<const GeneticCode> edit_custom_code(QWidget*,const TranslationSettings&);
     void export_proteins();
+    std::optional<PartitionId> choose_scope();
+    const TranslationSettings& get_settings(std::optional<PartitionId>) const;
+    void set_settings(std::optional<PartitionId>,TranslationSettings);
+    std::optional<PartitionId> active_;
     void run();void display();void annotate(int);void custom_code();void copy_fragment();void fill_codes(QComboBox*,const TranslationSettings&);
     MainWindow* w_;QToolBar* bar_;QAction *enabled_,*letters_,*ruler_,*copy_,*generateMask_,*annotateMask_;QComboBox *code_,*frame_;QLabel* count_;QTimer* timer_;
     const Document* document_=nullptr;std::uint64_t content_=0;TranslationSettings settings_;

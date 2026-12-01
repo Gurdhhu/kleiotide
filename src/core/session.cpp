@@ -57,19 +57,76 @@ void write_protein(Writer& w,const std::shared_ptr<const ProteinLayout>& p){w.nu
     w.number(p->sourceId);w.number(p->sourceFingerprint);w.number(p->sourceState);w.text(p->sourceName,small);write_settings(w,p->settings);w.number(p->spans.size());for(auto span:p->spans){w.number(span.cells,1);for(auto c:span.columns)w.number(c);}}
 std::shared_ptr<const ProteinLayout> read_protein(Reader& r){auto present=r.number(1);if(present>1)throw std::runtime_error("Invalid protein metadata flag.");if(!present)return {};auto p=std::make_shared<ProteinLayout>();auto three=r.number(1);if(three>1)throw std::runtime_error("Invalid amino-acid label style.");p->sourceId=r.number();p->sourceFingerprint=r.number();p->sourceState=r.number();p->sourceName=r.text(small);p->settings=read_settings(r);auto n=r.count(maxCalls);for(std::size_t i=0;i<n;++i){ProteinSpan s;s.cells=static_cast<unsigned>(r.number(1));for(auto& c:s.columns)c=r.count(1073741824);p->spans.push_back(s);}return p;}
 
+
+void write_link(Writer& w,const TraceLink& link,bool withHistory) {
+    w.number(link.reversed?1:0,1);
+    const auto positions=[&w](const auto& entries) {
+        w.number(entries.size());
+        for (const auto value : entries) w.number(std::bit_cast<std::uint32_t>(value),4);
+    };
+    positions(link.originalCalls);
+    positions(link.inferredPeaks);
+    positions(link.adjustedPeaks);
+    if (withHistory) {
+        w.number(link.callEdits.size());
+        w.bytes(reinterpret_cast<const char*>(link.callEdits.data()),link.callEdits.size());
+    }
+}
+std::shared_ptr<const TraceLink> read_link(Reader& r,std::shared_ptr<const Chromatogram> trace,
+                                          std::string_view symbols,unsigned version) {
+    auto link=std::make_shared<TraceLink>();
+    link->original=std::move(trace);
+    const auto reverse=r.number(1);
+    if (reverse>1) throw std::runtime_error("Invalid trace orientation.");
+    link->reversed=reverse==1;
+    const auto expected=static_cast<std::size_t>(std::count_if(symbols.begin(),symbols.end(),[](char c){return !is_gap(c);}));
+    const auto positions=[&](auto& entries,bool required) {
+        const auto count=r.count(expected);
+        if ((required||count) && count!=expected) throw std::runtime_error("Invalid session residue mapping length.");
+        entries.reserve(count);
+        for (std::size_t i=0;i<count;++i) entries.push_back(std::bit_cast<std::int32_t>(static_cast<std::uint32_t>(r.number(4))));
+    };
+    positions(link->originalCalls,true);
+    if (version>=5) positions(link->inferredPeaks,false);
+    if (version>=6) positions(link->adjustedPeaks,false);
+    if (version>=session_trace_history_version) {
+        const auto count=r.count(expected);
+        if (count && count!=expected) throw std::runtime_error("Invalid edit history length.");
+        link->callEdits.resize(count);
+        r.bytes(reinterpret_cast<char*>(link->callEdits.data()),count);
+    }
+    return link;
+}
+
 }
 void write_session(std::ostream& output,const Document& d,std::string_view view,std::string_view report,const std::function<bool()>& cancelled){
     if(cancelled&&cancelled())throw std::runtime_error("Session write cancelled.");
     std::map<const Chromatogram*,std::size_t> indices;std::vector<std::shared_ptr<const Chromatogram>> traces;
-    for(const auto& row:d.rows()){
-        if(row.kind!=RowKind::Nucleotide&&row.kind!=RowKind::Mask&&row.kind!=RowKind::Protein)throw std::runtime_error("Invalid session row type.");
+    bool withLayout=!d.partitions().empty(),withHistory=false;
+    const auto register_link=[&](const auto& link) {
+        if (!link) return;
+        if (!indices.contains(link->original.get())) {
+            indices[link->original.get()]=traces.size();
+            traces.push_back(link->original);
+        }
+        withHistory=withHistory || !link->callEdits.empty();
+    };
+    for (const auto& row : d.rows()) {
+        if (row.kind!=RowKind::Nucleotide && row.kind!=RowKind::Mask && row.kind!=RowKind::Protein)
+            throw std::runtime_error("Invalid session row type.");
         validate_protein_layout(row);
-        validate_trace(row);if(row.trace&&!indices.contains(row.trace->original.get())){indices[row.trace->original.get()]=traces.size();traces.push_back(row.trace->original);}}
-    if(d.rows().size()>1000000||traces.size()>1000000)throw std::runtime_error("Too many session rows or traces.");
-    const bool withHistory=std::any_of(d.rows().begin(),d.rows().end(),[](const auto& row){
-        return row.trace && !row.trace->callEdits.empty();
-    });
-    Writer w(output,cancelled);w.bytes(session_magic.data(),session_magic.size());w.number(withHistory ? session_version : session_base_version,4);w.number(d.next_sequence_id());w.text(view,small);w.text(report,16*small);w.number(d.groups().size());w.number(d.next_group_id());
+        validate_trace(row);
+        register_link(row.trace);
+        withLayout=withLayout || !row.traceSpans.empty();
+        for (const auto& span : row.traceSpans) register_link(span.link);
+    }
+    if (d.rows().size()>1000000 || traces.size()>1000000 || d.partitions().size()>100000)
+        throw std::runtime_error("Too many session rows, traces or partitions.");
+    const auto version=withLayout?session_version:withHistory?session_trace_history_version:session_base_version;
+    Writer w(output,cancelled);
+    w.bytes(session_magic.data(),session_magic.size());
+    w.number(version,4);w.number(d.next_sequence_id());w.text(view,small);w.text(report,16*small);
+    w.number(d.groups().size());w.number(d.next_group_id());
     for(const auto& g:d.groups()){w.number(g.id);w.text(g.name,small);w.number(g.color,4);}write_settings(w,d.translation_settings());w.number(traces.size());
     for(const auto& ptr:traces){const auto& t=*ptr;w.text(t.sourcePath,small);w.text(t.sampleName,small);w.number(t.callSet,4);w.text(t.calls,maxCalls);
         w.number(t.peaks.size());for(auto p:t.peaks)w.number(p,4);w.number(t.quality.size());w.bytes(reinterpret_cast<const char*>(t.quality.data()),t.quality.size());
@@ -78,22 +135,32 @@ void write_session(std::ostream& output,const Document& d,std::string_view view,
     w.number(d.rows().size());for(const auto& row:d.rows()){
         w.number(row.id);w.number(static_cast<unsigned>(row.kind),1);w.number(static_cast<unsigned>(row.representation),1);w.number(row.groupId);w.text(row.name,small);w.text(row.symbols.text(),1024ULL*1024*1024);
         w.number(row.trace?indices.at(row.trace->original.get())+1:0);
-        if(row.trace){w.number(row.trace->reversed?1:0,1);w.number(row.trace->originalCalls.size());for(auto a:row.trace->originalCalls)w.number(std::bit_cast<std::uint32_t>(a),4);w.number(row.trace->inferredPeaks.size());for(auto peak:row.trace->inferredPeaks)w.number(std::bit_cast<std::uint32_t>(peak),4);
-            w.number(row.trace->adjustedPeaks.size());
-            for(auto peak:row.trace->adjustedPeaks)w.number(std::bit_cast<std::uint32_t>(peak),4);
-            if(withHistory){
-                const auto& edits=row.trace->callEdits;
-                w.number(edits.size());
-                w.bytes(reinterpret_cast<const char*>(edits.data()),edits.size());
+        if (row.trace) write_link(w,*row.trace,version>=session_trace_history_version);
+        write_protein(w,row.protein);
+        if (withLayout) {
+            if (row.traceSpans.size()>100000 || row.cellMarks.size()>maxCalls)
+                throw std::runtime_error("Too many trace spans or cell marks in one row.");
+            w.number(row.traceSpans.size());
+            for (const auto& span : row.traceSpans) {
+                w.number(span.start);w.number(span.width);w.number(indices.at(span.link->original.get())+1);
+                write_link(w,*span.link,true);
             }
+            w.number(row.cellMarks.size());
+            for (const auto& mark : row.cellMarks) { w.number(mark.start);w.number(mark.end); }
         }
-    write_protein(w,row.protein);
-    }w.finish();
+    }
+    if (withLayout) {
+        w.number(d.partitions().size());
+        for (const auto& part : d.partitions()) {
+            w.number(part.id);w.text(part.name,small);w.number(part.width);write_settings(w,part.translation);
+        }
+    }
+    w.finish();
 }
 Session read_session(std::istream& input){
     Reader r(input);std::array<char,8> magic{};r.bytes(magic.data(),magic.size());if(std::string_view(magic.data(),8)!=session_magic)throw std::runtime_error("Not a Kleiotide session.");
-    const auto version=r.number(4);if(version<1||version>session_version)throw std::runtime_error("Unsupported Kleiotide session version "+std::to_string(version)+". This application reads versions 1–7.");
-    const auto next=r.number();Session result;result.formatVersion=static_cast<unsigned>(version);result.viewState=r.text(small);result.alignmentReport=r.text(16*small);
+    const auto version=static_cast<std::uint32_t>(r.number(4));if(version<1||version>session_version)throw std::runtime_error("Unsupported Kleiotide session version "+std::to_string(version)+". This application reads versions 1–8.");
+    const auto next=r.number();Session result;result.formatVersion=version;result.viewState=r.text(small);result.alignmentReport=r.text(16*small);
     std::vector<SequenceGroup> groups;GroupId nextGroup=1;
     if(version>=3){const auto count=r.count(100000);nextGroup=r.number();for(std::size_t i=0;i<count;++i){SequenceGroup g;g.id=r.number();g.name=r.text(small);g.color=static_cast<std::uint32_t>(r.number(4));groups.push_back(std::move(g));}}
     const auto settings=version>=4?read_settings(r):TranslationSettings{};
@@ -115,21 +182,32 @@ Session read_session(std::istream& input){
         row.representation=static_cast<RowRepresentation>(representation);row.groupId=version>=3?r.number():0;row.name=r.text(small);row.symbols=r.text(1024ULL*1024*1024);
         if(std::any_of(row.symbols.begin(),row.symbols.end(),[&](char c){return c=='.'||!is_row_symbol(c,row.kind);}))throw std::runtime_error("Invalid stored sequence symbols.");
         const auto index=r.number();if(index>originals.size())throw std::runtime_error("Invalid session trace reference.");
-        if(index){auto link=std::make_shared<TraceLink>();link->original=originals[static_cast<std::size_t>(index-1)];const auto reverse=r.number(1);if(reverse>1)throw std::runtime_error("Invalid trace orientation.");link->reversed=reverse==1;
-            auto n=r.count(row.symbols.size());const auto expected=static_cast<std::size_t>(std::count_if(row.symbols.begin(),row.symbols.end(),[](char c){return !is_gap(c);}));if(n!=expected)throw std::runtime_error("Invalid session residue mapping length.");
-            for(std::size_t j=0;j<n;++j)link->originalCalls.push_back(std::bit_cast<std::int32_t>(static_cast<std::uint32_t>(r.number(4))));
-            if(version>=5){const auto hints=r.count(expected);if(hints&&hints!=expected)throw std::runtime_error("Invalid inferred peak count.");for(std::size_t j=0;j<hints;++j)link->inferredPeaks.push_back(std::bit_cast<std::int32_t>(static_cast<std::uint32_t>(r.number(4))));}
-            if(version>=6){const auto peaks=r.count(expected);if(peaks&&peaks!=expected)throw std::runtime_error("Invalid adjusted peak count.");for(std::size_t j=0;j<peaks;++j)link->adjustedPeaks.push_back(std::bit_cast<std::int32_t>(static_cast<std::uint32_t>(r.number(4))));}
-            if(version>=7){
-                const auto edits=r.count(expected);
-                if(edits && edits!=expected)throw std::runtime_error("Invalid edit history length.");
-                if(edits){
-                    link->callEdits.resize(edits);
-                    r.bytes(reinterpret_cast<char*>(link->callEdits.data()),edits);
-                }
+        if (index) row.trace=read_link(r,originals[static_cast<std::size_t>(index-1)],row.symbols,version);
+        if (version>=4) row.protein=read_protein(r);
+        if (version>=8) {
+            const auto spans=r.count(100000);
+            for (std::size_t j=0;j<spans;++j) {
+                const auto start=r.count(row.symbols.size()),width=r.count(row.symbols.size()-start);
+                const auto original=r.count(originals.size());
+                if (!width || !original) throw std::runtime_error("Invalid session trace span.");
+                const auto symbols=std::string_view(row.symbols).substr(start,width);
+                row.traceSpans.push_back({start,width,read_link(r,originals[original-1],symbols,version)});
             }
-            row.trace=link;
-        }if(version>=4)row.protein=read_protein(r);records.push_back(std::move(row));
-    }r.finish();result.document.restore_session(std::move(records),ids,next,std::move(groups),nextGroup,settings);return result;
+            const auto marks=r.count(maxCalls);
+            for (std::size_t j=0;j<marks;++j)
+                row.cellMarks.push_back({r.count(row.symbols.size()),r.count(row.symbols.size())});
+        }
+        records.push_back(std::move(row));
+    }
+    std::vector<Partition> partitions;
+    if (version>=8) {
+        const auto count=r.count(100000);
+        for (std::size_t i=0;i<count;++i)
+            partitions.push_back({r.number(),r.text(small),r.count(1024ULL*1024*1024),read_settings(r)});
+    }
+    r.finish();
+    result.document.restore_session(std::move(records),ids,next,std::move(groups),nextGroup,settings);
+    result.document.restore_partitions(std::move(partitions));
+    return result;
 }
 }

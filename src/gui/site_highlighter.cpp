@@ -1,4 +1,5 @@
 #include "gui/site_highlighter.hpp"
+#include "gui/partitions_dialog.hpp"
 #include "gui/alignment_view.hpp"
 #include <QAction>
 #include <QCheckBox>
@@ -118,6 +119,8 @@ void SiteHighlighter::choose_threshold(bool conservation){
 }
 void SiteHighlighter::choose_quality(){
     if(!source_)return;
+    const auto partitions=choose_partition_scope(owner_,*source_,"Choose quality highlight partitions");
+    if (!partitions) return;
     QDialog dialog(owner_);
     dialog.setObjectName("highlightQualityDialog");
     dialog.setWindowTitle("Highlight low-quality calls");
@@ -148,7 +151,7 @@ void SiteHighlighter::choose_quality(){
         if(scope.currentIndex()==1){
             const auto selected=view_->selected_ids();
             rows.emplace();
-            for(auto id:selected)if(const auto* row=source_->find_sequence(id);row&&row->trace)rows->insert(id);
+            for(auto id:selected)if(const auto* row=source_->find_sequence(id);row&&(row->trace||!row->traceSpans.empty()))rows->insert(id);
             if(rows->empty()){
                 status.setText("Select sequence names with linked traces, or choose all sequences with traces.");
                 return;
@@ -156,7 +159,7 @@ void SiteHighlighter::choose_quality(){
         }
         qualityThreshold_=static_cast<unsigned>(threshold.value());
         selectedQualityScope_=scope.currentIndex()==1;
-        view_->mark_low_quality(qualityThreshold_,rows);
+        view_->mark_low_quality(qualityThreshold_,rows,*partitions);
         dialog.accept();
     });
     dialog.exec();

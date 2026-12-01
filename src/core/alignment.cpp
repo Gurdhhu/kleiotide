@@ -2,6 +2,7 @@
 #include "core/translation.hpp"
 #include "core/collapse.hpp"
 #include <algorithm>
+#include <cctype>
 #include <iterator>
 #include <limits>
 #include <span>
@@ -143,6 +144,7 @@ Sequence& Document::mutable_sequence(SequenceId id) {
 }
 std::size_t Document::columns() const noexcept {
     std::size_t result = 0;
+    if (!partitions_.empty()) { for (const auto& part : partitions_) result+=part.width; return result; }
     for (const auto& row : rows_) result = std::max(result, row.symbols.size());
     return result;
 }
@@ -161,7 +163,24 @@ std::vector<Sequence> Document::make_rows(std::vector<Record> records,const std:
         SequenceBuffer buffer(std::move(r.symbols),r.kind);
         if(next==std::numeric_limits<SequenceId>::max())throw std::overflow_error("Sequence ID space exhausted.");
         result.push_back({next++, std::move(r.name), std::move(buffer),r.kind,std::move(r.trace),r.representation,r.groupId,std::move(r.protein)});
-        validate_trace(result.back());validate_protein_layout(result.back());
+        auto& row=result.back();
+        validate_trace(row);validate_protein_layout(row);
+        if (!r.traceSpans.empty() && (row.kind!=RowKind::Nucleotide || row.trace))
+            throw std::invalid_argument("Trace spans require a nucleotide row without a whole-row trace.");
+        std::size_t end=0;
+        for (const auto& span : r.traceSpans) {
+            if (!span.link || !span.width || span.start<end || span.start>row.symbols.size() ||
+                span.width>row.symbols.size()-span.start)
+                throw std::invalid_argument("Invalid trace span.");
+            end=span.start+span.width;
+            Sequence slice{row.id,row.name,SequenceBuffer(row.symbols.text().substr(span.start,span.width)),row.kind,span.link};
+            validate_trace(slice);
+        }
+        for (const auto& mark : r.cellMarks)
+            if (mark.start>=mark.end || mark.end>row.symbols.size()) throw std::invalid_argument("Invalid marked cells.");
+        merge_cell_ranges(r.cellMarks);
+        row.cellMarks=std::move(r.cellMarks);
+        row.traceSpans=std::move(r.traceSpans);
     }
     nextSequenceId_=next;return result;
 }
@@ -170,7 +189,7 @@ void Document::load(std::vector<Record> records,TranslationSettings translation)
     IdReservation ids(nextSequenceId_);
     const std::vector<SequenceGroup> empty;auto rows = make_rows(std::move(records),&empty); // Validate before mutation.
     auto index=make_index(rows);
-    groups_.clear();nextGroupId_=1;translation_=std::move(translation);
+    groups_.clear();nextGroupId_=1;partitions_.clear();editPartitionScope_.reset();translation_=std::move(translation);
     rows_.swap(rows);rowIndex_.swap(index);ids.committed=true;
     undo_.clear();
     redo_.clear();
@@ -190,6 +209,12 @@ void Document::append(std::vector<Record> records){insert_records(std::move(reco
 void Document::insert_records(std::vector<Record> records,std::size_t position,std::optional<std::vector<SequenceGroup>> catalog){
     if(position>rows_.size())throw std::out_of_range("Paste position outside alignment.");
     if(records.empty())return;
+    if (!partitions_.empty()) {
+        const auto width=columns();
+        for (const auto& record : records)
+            if (record.symbols.size()!=width || record.trace)
+                throw std::invalid_argument("Choose a partition for the new sequences.");
+    }
     IdReservation ids(nextSequenceId_);
     Command command;command.cost=sizeof(Command)+sizeof(RowSplice);
     if(catalog){auto patch=group_patch(std::move(*catalog),{});command.cost+=sizeof(GroupPatch)+patch.assignments.size()*sizeof(GroupAssignment);for(const auto& g:groups_)command.cost+=sizeof(SequenceGroup)+g.name.size();for(const auto& g:patch.other)command.cost+=sizeof(SequenceGroup)+g.name.size();command.edits.emplace_back(std::move(patch));}
@@ -199,9 +224,59 @@ void Document::insert_records(std::vector<Record> records,std::size_t position,s
     command.edits.emplace_back(RowSplice{position,0,rows.size(),{},std::move(rows)});execute(std::move(command));ids.committed=true;
 }
 Document Document::derive(std::vector<Record> records)const {
+    if (!partitions_.empty()) throw std::invalid_argument("Derive a partition result from a local alignment.");
     if(records.size()!=rows_.size())throw std::invalid_argument("Derived alignment must retain every source row.");
     for(std::size_t i=0;i<rows_.size();++i){if(records[i].kind==RowKind::Automatic)records[i].kind=inferred_row_kind(records[i].symbols);
-        if(records[i].name!=rows_[i].name||records[i].kind!=rows_[i].kind||records[i].representation!=rows_[i].representation||records[i].groupId!=rows_[i].groupId)throw std::invalid_argument("Derived alignment must preserve names, row types and representations.");}
+        if(records[i].name!=rows_[i].name||records[i].kind!=rows_[i].kind||records[i].representation!=rows_[i].representation||records[i].groupId!=rows_[i].groupId)throw std::invalid_argument("Derived alignment must preserve names, row types and representations.");
+        const auto& original=rows_[i];
+        auto& result=records[i];
+        if (original.symbols.text()==result.symbols) {
+            if (result.traceSpans.empty()) result.traceSpans=original.traceSpans;
+            if (result.cellMarks.empty()) result.cellMarks=original.cellMarks;
+            continue;
+        }
+        if (original.traceSpans.empty() && original.cellMarks.empty()) continue;
+        std::vector<std::size_t> oldColumns,newColumns;
+        std::string oldCalls,newCalls;
+        const auto collect=[](std::string_view text,std::vector<std::size_t>& columns,std::string& calls) {
+            for (std::size_t c=0;c<text.size();++c) if (!is_gap(text[c])) {
+                columns.push_back(c);
+                const auto symbol=static_cast<unsigned char>(text[c]);
+                const auto upper=static_cast<char>(std::toupper(symbol));
+                calls.push_back(upper=='U'?'T':upper);
+            }
+        };
+        collect(original.symbols.text(),oldColumns,oldCalls);
+        collect(result.symbols,newColumns,newCalls);
+        bool reversed=false;
+        if (oldCalls!=newCalls && original.kind==RowKind::Nucleotide) {
+            std::reverse(oldCalls.begin(),oldCalls.end());
+            for (auto& symbol : oldCalls) symbol=trace_complement(symbol);
+            reversed=oldCalls==newCalls;
+        }
+        if (oldCalls!=newCalls) {
+            if (!original.traceSpans.empty())
+                throw std::invalid_argument("The realignment could not preserve independent trace mappings.");
+            continue;
+        }
+        const auto target=[&](std::size_t ordinal) {
+            return newColumns.at(reversed?newColumns.size()-1-ordinal:ordinal);
+        };
+        if (result.traceSpans.empty()) for (const auto& span : original.traceSpans) {
+            const auto first=original.symbols.residue_rank(span.start);
+            const auto last=original.symbols.residue_rank(span.start+span.width);
+            if (first==last) continue;
+            const auto a=target(first),b=target(last-1);
+            result.traceSpans.push_back({std::min(a,b),std::max(a,b)-std::min(a,b)+1,
+                                        reversed?reversed_trace(span.link):span.link});
+        }
+        std::sort(result.traceSpans.begin(),result.traceSpans.end(),[](const auto& a,const auto& b){return a.start<b.start;});
+        if (result.cellMarks.empty()) for (const auto& mark : original.cellMarks) {
+            const auto first=original.symbols.residue_rank(mark.start);
+            const auto last=original.symbols.residue_rank(mark.end);
+            for (auto n=first;n<last;++n) result.cellMarks.push_back({target(n),target(n)+1});
+        }
+    }
     std::vector<SequenceId> ids;for(const auto& row:rows_)ids.push_back(row.id);
     Document result;result.restore_session(std::move(records),ids,nextSequenceId_,groups_,nextGroupId_,translation_);return result;
 }
@@ -235,7 +310,7 @@ void Document::collapse_identical(const std::vector<CollapseGroup>& clusters){
         const auto found=byId.find(cluster.representative);if(found==byId.end())throw std::invalid_argument("Unknown representative sequence.");const auto& representative=*found->second;
         validate_name(cluster.name);
         for(auto id:cluster.members){const auto it=byId.find(id);if(it==byId.end()||!seen.insert(id).second)throw std::invalid_argument("Duplicate sets must contain distinct existing sequences.");
-            if(!identical_ignoring_gaps(representative,*it->second))throw std::invalid_argument("Collapsed sequences must have the same type and identical complete ungapped symbols, ignoring case.");
+            if(!identical_ignoring_gaps(*this,representative,*it->second))throw std::invalid_argument("Collapsed sequences must have the same type and identical complete ungapped symbols, ignoring case.");
             if(id!=cluster.representative)removed.insert(id);
         }
         if(representative.name!=cluster.name){command.cost+=sizeof(NamePatch)+representative.name.size()+cluster.name.size();command.edits.emplace_back(NamePatch{cluster.representative,representative.name,cluster.name});}
@@ -284,6 +359,27 @@ void Document::clear_cell_marks() {
     }
 }
 void Document::replace_many(const std::vector<Replacement>& edits,std::optional<ColumnRange> erasedColumns) {
+    if (!partitions_.empty() && !edits.empty()) {
+        auto localEdits=edits;
+        const auto id=*partition_for_edit(edits.front().start,edits.front().count);
+        const auto range=partition_range(id);
+        for (auto& edit : localEdits) {
+            if (partition_for_edit(edit.start,edit.count)!=id)
+                throw std::invalid_argument("Select cells within one partition for this edit.");
+            edit.start-=range.start;
+        }
+        if (erasedColumns) {
+            erasedColumns->start-=range.start;
+            edit_partition(id,[&](Document& doc){doc.replace_many(localEdits,erasedColumns);},false);
+        } else {
+            std::vector<SequenceId> ids;
+            for (const auto& edit:localEdits) ids.push_back(edit.id);
+            auto local=slice_columns(range,partition_translation(id),&ids);
+            local.replace_many(localEdits);
+            apply_partition(id,local,true);
+        }
+        return;
+    }
     Command command; command.cost = sizeof(Command);
     std::size_t planned=0;
     for(const auto& edit:edits){
@@ -306,7 +402,14 @@ void Document::replace_many(const std::vector<Replacement>& edits,std::optional<
             throw std::out_of_range("Edit range outside sequence.");
         auto after = normalize_symbols(edit.text,row.kind);
         auto before = row.symbols.text().substr(edit.start, edit.count);
-        auto trace=edit.trace ? *edit.trace : edited_trace(row,edit.start,edit.count,after);
+        auto trace=row.traceSpans.empty() ? (edit.trace ? *edit.trace : edited_trace(row,edit.start,edit.count,after)) : nullptr;
+        if (!row.traceSpans.empty()) {
+            auto spans=edited_trace_spans(row,edit,after);
+            if (spans!=row.traceSpans) {
+                for (const auto& span : spans) command.cost+=sizeof(TraceSpan)+trace_storage_bytes(span.link);
+                command.edits.emplace_back(SpanPatch{row.id,std::move(spans)});
+            }
+        }
         auto protein=edit.protein?*edit.protein:row.protein;
         if(!protein&&row.representation!=RowRepresentation::AlignedSymbols)throw std::invalid_argument("Missing protein layout.");
         // Ordinary rows have no structural layout to validate. Avoid building
@@ -341,17 +444,19 @@ void Document::replace_many(const std::vector<Replacement>& edits,std::optional<
     }
     if (!command.edits.empty()) execute(std::move(command));
 }
-void Document::erase_columns(std::size_t start,std::size_t width){if(!width||start>columns()||width>columns()-start)throw std::out_of_range("Columns outside alignment.");std::vector<Replacement> edits;for(const auto& row:rows_)if(start<row.symbols.size())edits.push_back({row.id,start,std::min(width,row.symbols.size()-start),""});replace_many(edits,ColumnRange{start,width});}
+void Document::erase_columns(std::size_t start,std::size_t width){if(!width||start>columns()||width>columns()-start)throw std::out_of_range("Columns outside alignment.");if (const auto id=partition_for_edit(start,width)) { const auto local=start-partition_range(*id).start; edit_partition(*id,[&](Document& doc){doc.erase_columns(local,width);},false);return; }std::vector<Replacement> edits;for(const auto& row:rows_)if(start<row.symbols.size())edits.push_back({row.id,start,std::min(width,row.symbols.size()-start),""});replace_many(edits,ColumnRange{start,width});}
 std::int64_t Document::adjacent_gap_distance(const std::vector<SequenceId>& ids, std::size_t start,
                             std::size_t width, std::int64_t requested) const {
     const auto columnsCount = columns();
     if (!width || start > columnsCount || width > columnsCount - start)
         throw std::out_of_range("Fragment outside alignment.");
     if (ids.empty() || requested == 0) return 0;
+    const auto partition=partition_for_edit(start,width);
+    const auto bounds=partition?partition_range(*partition):ColumnRange{0,columnsCount};
     const bool left = requested < 0;
     const auto magnitude = left ? static_cast<std::uint64_t>(-(requested + 1)) + 1
                                 : static_cast<std::uint64_t>(requested);
-    auto distance = std::min<std::size_t>(left ? start : columnsCount - start - width, magnitude);
+    auto distance = std::min<std::size_t>(left ? start-bounds.start : bounds.start+bounds.width-start-width, magnitude);
     for (const auto id : ids) {
         const auto& text = sequence(id).symbols.text();
         std::size_t available = 0;
@@ -374,17 +479,23 @@ std::int64_t Document::slide_distance(const std::vector<SequenceId>& ids, std::s
         if (!seen.insert(id).second) throw std::invalid_argument("Duplicate row in fragment.");
     }
     if (ids.empty() || !requested) return 0;
+    std::size_t left=0;
+    if (const auto id=partition_for_edit(start,width)) {
+        const auto range=partition_range(*id);
+        left=range.start;
+        if (requested>0) return std::min<std::int64_t>(requested,range.start+range.width-start-width);
+    }
     if (requested > 0) {
         const auto distance = static_cast<std::uint64_t>(requested);
         if (distance > std::string{}.max_size() - span) throw std::length_error("Slide exceeds sequence storage limit.");
         return requested; // No right boundary: the alignment grows if open gaps run out.
     }
     const auto magnitude = static_cast<std::uint64_t>(-(requested + 1)) + 1;
-    auto distance = std::min<std::size_t>(start, magnitude);
+    auto distance = std::min<std::size_t>(start-left, magnitude);
     for (auto id : ids) {
         const auto& text = sequence(id).symbols.text();
         std::size_t available = start > text.size() ? start - text.size() : 0;
-        for (auto c = std::min(start, text.size()); c && available < distance; --c)
+        for (auto c = std::min(start, text.size()); c>left && available < distance; --c)
             if (text[c-1] == '~') ++available;
         distance = std::min(distance, available);
     }
@@ -393,6 +504,14 @@ std::int64_t Document::slide_distance(const std::vector<SequenceId>& ids, std::s
 std::int64_t Document::slide(const std::vector<SequenceId>& ids, std::size_t start,
                             std::size_t width, std::int64_t requested) {
     const auto moved = slide_distance(ids, start, width, requested);
+    if (moved && !partitions_.empty()) {
+        const auto id=*partition_for_edit(start,width);
+        const auto range=partition_range(id);
+        auto local=slice_columns(range,partition_translation(id),&ids);
+        local.slide(ids,start-range.start,width,moved);
+        apply_partition(id,local,true);
+        return moved;
+    }
     if (!moved) return 0;
     const auto distance = static_cast<std::size_t>(moved < 0 ? -moved : moved);
     std::vector<Replacement> patches;
@@ -487,6 +606,12 @@ void Document::edit_gaps(const std::vector<SequenceId>& ids, std::size_t column,
     replace_many(patches);
 }
 void Document::transform(const std::vector<SequenceId>& ids, Transform operation) {
+    if (!partitions_.empty()) {
+        if (!editPartitionScope_) throw std::invalid_argument("Choose a partition to edit.");
+        edit_partition(*editPartitionScope_,[&](Document& doc){doc.transform(ids,operation);},
+                       operation!=Transform::Unalign && operation!=Transform::Degap);
+        return;
+    }
     std::unordered_set<SequenceId> selected(ids.begin(),ids.end());
     if(selected.size()!=ids.size())throw std::invalid_argument("A row occurs twice in this edit.");
     std::vector<const Sequence*> targets;targets.reserve(ids.size());std::size_t planned=0,found=0;
@@ -560,6 +685,11 @@ void Document::transform(const std::vector<SequenceId>& ids, Transform operation
     replace_many(patches);
 }
 void Document::minimize() {
+    if (!partitions_.empty()) {
+        if (!editPartitionScope_) throw std::invalid_argument("Choose a partition to minimize.");
+        edit_partition(*editPartitionScope_,[](Document& doc){doc.minimize();},false);
+        return;
+    }
     std::size_t planned=0;account_bulk_memory(planned,columns()/8+1);
     const auto width=columns();std::vector<bool> keep(width,false);
     for(const auto& row:rows_){for(std::size_t c=0;c<row.symbols.size();++c)if(!is_gap(row.symbols.text()[c]))keep[c]=true;
@@ -583,12 +713,25 @@ void Document::minimize() {
     validate_translation_settings(settings);Command command;
     command.cost=sizeof(Command)+transfers->size()*sizeof(CellTransfer);
     for(const auto& row:rows_){std::string after;for(std::size_t c=0;c<row.symbols.size();++c)if(keep[c])after+=row.symbols.text()[c];auto layout=row.protein;
+        if (!row.traceSpans.empty()) {
+            std::vector<TraceSpan> spans;
+            for (const auto& span : row.traceSpans) {
+                const auto begin=mapped[span.start];
+                const auto end=span.start+span.width==width?retained:mapped[span.start+span.width];
+                if (begin<end) spans.push_back({begin,end-begin,span.link});
+            }
+            if (spans!=row.traceSpans) command.edits.emplace_back(SpanPatch{row.id,std::move(spans)});
+        }
         if(after!=row.symbols.text()){command.cost+=sizeof(TextPatch)+after.size()+row.symbols.size();command.edits.emplace_back(TextPatch{row.id,0,row.symbols.text(),std::move(after),row.trace,row.trace,row.protein,layout,transfers});}}
     if(settings!=translation_){command.cost+=sizeof(TranslationPatch)+(settings.regions.size()+translation_.regions.size())*sizeof(CodingRegion);command.edits.emplace_back(TranslationPatch{std::move(settings)});}
     if(!command.edits.empty())execute(std::move(command));
 }
 void Document::flush(char gap) {
     if (gap != '-' && gap != '~') throw std::invalid_argument("Flush requires '-' or '~'.");
+    if (!partitions_.empty()) {
+        if (!editPartitionScope_) throw std::invalid_argument("Choose a partition to flush.");
+        return; // Partition rows are always padded to the partition widths.
+    }
     const auto width = columns();
     std::size_t planned=0;
     for(const auto& row:rows_)if(row.symbols.size()<width){account_bulk_memory(planned,width,2);account_bulk_memory(planned,width-row.symbols.size());}
@@ -612,7 +755,7 @@ void Document::set_kind(const std::vector<SequenceId>& ids,RowKind kind){
     Command command;command.cost=sizeof(Command);std::unordered_set<SequenceId> seen;
     for(auto id:ids){const auto& row=sequence(id);if(!seen.insert(id).second)throw std::invalid_argument("Repeated row in type change.");
         if(row.kind==kind)continue;
-        if(row.trace&&kind!=RowKind::Nucleotide)throw std::invalid_argument("Trace-linked sequences must remain nucleotide sequences.");
+        if((row.trace||!row.traceSpans.empty())&&kind!=RowKind::Nucleotide)throw std::invalid_argument("Trace-linked sequences must remain nucleotide sequences.");
         if(!std::all_of(row.symbols.text().begin(),row.symbols.text().end(),[&](char c){return is_row_symbol(c,kind);}))
             throw std::invalid_argument("Sequence '"+row.name+"' contains symbols incompatible with the chosen type.");
         command.edits.emplace_back(KindPatch{id,row.kind,kind,row.protein,kind==RowKind::Protein?row.protein:nullptr});command.cost+=sizeof(KindPatch);
@@ -670,8 +813,12 @@ Document::PreparedEdit Document::prepare(Command& command, bool forward) {
     std::size_t requiredRows = rows_.size();
     std::size_t markBytes=0;
     PreparedEdit prepared;
+    std::unordered_set<SequenceId> explicitMarks;
+    for (const auto& edit : command.edits)
+        if (const auto* marks=std::get_if<MarksPatch>(&edit)) explicitMarks.insert(marks->id);
     for (auto& edit : command.edits) {
-        if (std::holds_alternative<TranslationPatch>(edit)) {
+        if (std::holds_alternative<TranslationPatch>(edit) || std::holds_alternative<PartitionPatch>(edit) ||
+            std::holds_alternative<SpanPatch>(edit) || std::holds_alternative<MarksPatch>(edit)) {
         } else if (auto* p = std::get_if<TextPatch>(&edit)) {
             auto& row = mutable_sequence(p->id);
             auto& text = row.symbols;
@@ -679,7 +826,7 @@ Document::PreparedEdit Document::prepare(Command& command, bool forward) {
             const auto& incoming = forward ? p->after : p->before;
             if (outgoing.size() > text.size()) throw std::logic_error("Invalid history patch.");
             text.reserve(text.size() - outgoing.size() + incoming.size());
-            if((p->transfers||outgoing.size()!=incoming.size())&&
+            if(!explicitMarks.contains(p->id)&&(p->transfers||outgoing.size()!=incoming.size())&&
                (!row.cellMarks.empty()||!p->parkedMarks.empty())){
                 auto update=prepare_marks(*p,row,forward);
                 account_bulk_memory(markBytes,update.live.size()+update.parked.size(),sizeof(CellRange));
@@ -730,6 +877,13 @@ void Document::apply(Command& command, bool forward, PreparedEdit& prepared) {
     };
     auto applyEdit = [&](Edit& edit) {
         if(auto* t=std::get_if<TranslationPatch>(&edit)){std::swap(translation_,t->other);
+        } else if (auto* part=std::get_if<PartitionPatch>(&edit)) {
+            partitions_.swap(part->other);
+            editPartitionScope_.reset();
+        } else if (auto* span=std::get_if<SpanPatch>(&edit)) {
+            rowFor(span->id).traceSpans.swap(span->other);
+        } else if (auto* mark=std::get_if<MarksPatch>(&edit)) {
+            rowFor(mark->id).cellMarks.swap(mark->other);
         } else if (auto* p = std::get_if<TextPatch>(&edit)) {
             rowFor(p->id).symbols.replace(p->start,
                 forward ? p->before.size() : p->after.size(),
@@ -797,7 +951,7 @@ void Document::record_content_change(const Command& command,std::uint64_t before
             if(p->before.size()!=p->after.size()){change.full=true;break;}
             change.range.begin=std::min(change.range.begin,p->start);
             change.range.end=std::max(change.range.end,p->start+p->before.size());
-        }else if(std::holds_alternative<RowSplice>(edit)||std::holds_alternative<RowOrder>(edit)||std::holds_alternative<KindPatch>(edit)){change.full=true;break;}
+        }else if(std::holds_alternative<RowSplice>(edit)||std::holds_alternative<RowOrder>(edit)||std::holds_alternative<KindPatch>(edit)||std::holds_alternative<PartitionPatch>(edit)){change.full=true;break;}
     }
     if(change.range.begin==std::numeric_limits<std::size_t>::max())change.range={};
     contentChanges_[contentChangeNext_]=change;contentChangeNext_=(contentChangeNext_+1)%contentChanges_.size();

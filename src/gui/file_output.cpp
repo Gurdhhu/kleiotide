@@ -201,6 +201,8 @@ QString ensure_output_extension(QString path, const QString &filter) {
   return path;
 }
 bool requires_session(const Document &document) {
+  if (!document.partitions().empty()) return true;
+  for (const auto& row : document.rows()) if (!row.traceSpans.empty()) return true;
   if (!document.groups().empty() ||
       !(document.translation_settings() == TranslationSettings{}))
     return true;

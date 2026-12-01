@@ -52,7 +52,8 @@ void MainWindow::copy_fragment_clipboard(bool cut){
         QJsonArray values;QStringList plain;for(const auto& text:*rows){const auto value=QString::fromLatin1(text.data(),static_cast<qsizetype>(text.size()));values.append(value);plain.append(value);}
         QJsonObject payload{{"version",2},{"rows",values}};
         const auto residueBytes=QJsonDocument(payload).toJson(QJsonDocument::Compact);if(residueBytes.size()>clipboardLimit)throw std::runtime_error("Residue clipboard exceeds 256 MiB.");
-        auto* mime=new QMimeData;mime->setText(plain.join('\n'));mime->setData(residuesMime,residueBytes);QApplication::clipboard()->setMimeData(mime);if(cut)view_->cut_residues();
+        if (cut && !view_->cut_residues()) return;
+        auto* mime=new QMimeData;mime->setText(plain.join('\n'));mime->setData(residuesMime,residueBytes);QApplication::clipboard()->setMimeData(mime);
     }catch(const std::exception& e){QMessageBox::warning(this,cut?"Cut fragment":"Copy fragment",QString::fromUtf8(e.what()));}
 }
 void MainWindow::paste_fragment(){
@@ -89,8 +90,15 @@ void MainWindow::paste(bool newDocument,bool atCaret){
         else{std::istringstream input(mime->text().toUtf8().toStdString());records=read_fasta(input,{},fastaImport_);}
         if(newDocument){if(!incoming){incoming=std::make_shared<Document>();incoming->load(std::move(records),AppSettings::instance().values().translation());}install_document(std::move(incoming),{},false);return;}
         auto position=document_->rows().size();const auto selected=view_->selected_ids();if(atCaret&&!selected.empty()){position=0;for(std::size_t i=0;i<document_->rows().size();++i)if(std::find(selected.begin(),selected.end(),document_->rows()[i].id)!=selected.end())position=i+1;}
-        const auto count=incoming?incoming->rows().size():records.size();if(incoming)document_->insert_document(*incoming,position);else document_->insert_records(std::move(records),position);
-        view_->refresh();if(atCaret){std::vector<SequenceId> ids;for(std::size_t i=0;i<count;++i)ids.push_back(document_->rows()[position+i].id);view_->select_ids(ids);}update_state();
+        const auto before=document_->rows().size();if (!document_->partitions().empty() && (!incoming || incoming->partitions().empty())) {
+            const auto id=choose_destination_partition("Paste sequences to partition");
+            if (!id) return;
+            if (incoming) for (const auto& row : incoming->rows())
+                records.push_back({row.name,row.symbols.text(),row.kind,row.trace,row.representation,0,row.protein,row.traceSpans,row.cellMarks});
+            if (!add_rows_to_partition(*id,std::move(records),position)) return;
+        } else if(incoming)document_->insert_document(*incoming,position);
+        else document_->insert_records(std::move(records),position);
+        view_->refresh();const auto count=document_->rows().size()-before;if(atCaret&&count){std::vector<SequenceId> ids;for(std::size_t i=0;i<count;++i)ids.push_back(document_->rows()[position+i].id);view_->select_ids(ids);}update_state();
     }catch(const std::exception& e){QMessageBox::warning(this,"Paste",QString::fromUtf8(e.what()));}
 }
 }

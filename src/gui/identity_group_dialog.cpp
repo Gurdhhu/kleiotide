@@ -120,7 +120,21 @@ private:const Document& source_;std::unordered_map<SequenceId,std::size_t> posit
 bool identity_groups_dialog(std::shared_ptr<Document> d,const std::vector<SequenceId>& selected,QWidget* parent){IdentityDialog dialog(std::move(d),selected,parent);dialog.exec();return dialog.changed;}
 void MainWindow::group_by_identity(){
     if(busy_)return;
-    const auto ids=view_->selected_ids();set_busy(true,"Identity grouping…");try{if(identity_groups_dialog(document_,ids,this))view_->refresh();set_busy(false);}catch(const std::exception& e){set_busy(false);QMessageBox::warning(this,"Group by % identity",QString::fromUtf8(e.what()));}
+    std::optional<Document::ColumnRange> columns;
+    const auto source=analysis_scope("Choose identity grouping partitions",columns);
+    if (!source) return;
+    const auto ids=view_->selected_ids();set_busy(true,"Identity grouping…");
+    try {
+        if (identity_groups_dialog(source,ids,this)) {
+            if (source!=document_) {
+                std::vector<std::pair<SequenceId,GroupId>> assignments;
+                for (const auto& row : source->rows()) assignments.push_back({row.id,row.groupId});
+                document_->apply_groups(source->groups(),assignments);
+            }
+            view_->refresh();
+        }
+        set_busy(false);
+    } catch (const std::exception& e) { set_busy(false);QMessageBox::warning(this,"Group by % identity",QString::fromUtf8(e.what())); }
 }
 void MainWindow::select_one_per_group(){
     if(busy_)return;

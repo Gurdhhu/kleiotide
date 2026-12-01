@@ -34,7 +34,13 @@ public:
     const Sequence& row(SequenceId id)const{return source_.rows().at(indices_.at(id));}
     std::size_t position(SequenceId id)const{return indices_.at(id)+1;}
     QString group(SequenceId id)const{const auto* g=source_.group(row(id).groupId);return g?text(g->name):QString("Ungrouped");}
-    QString trace(SequenceId id)const{const auto& evidence=row(id).trace;if(!evidence)return "None";auto value=text(evidence->original->sampleName);if(value.isEmpty())value="Linked trace";if(!evidence->original->sourcePath.empty())value+=" — "+text(evidence->original->sourcePath);return value+(evidence->reversed?" (reverse)":"");}
+    QString trace(SequenceId id)const{const auto& sequence=row(id);const auto& evidence=sequence.trace;if(!evidence){
+        if (sequence.traceSpans.empty()) return "None";
+        QStringList links;for(const auto& span:sequence.traceSpans)
+            links.push_back(QString("%1–%2 · %3").arg(span.start+1).arg(span.start+span.width)
+                            .arg(text(span.link->original->sampleName)));
+        return links.join("\n");
+    }auto value=text(evidence->original->sampleName);if(value.isEmpty())value="Linked trace";if(!evidence->original->sourcePath.empty())value+=" — "+text(evidence->original->sourcePath);return value+(evidence->reversed?" (reverse)":"");}
     QString title(std::size_t index,qsizetype limit=4096)const{
         const auto& cluster=plan.clusters.at(index);const auto id=representatives.at(index);auto result=text(row(id).name);
         if(naming==CollapseNaming::CountSuffix)return result+"_x"+QString::number(cluster.members.size());

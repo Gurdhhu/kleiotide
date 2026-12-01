@@ -30,7 +30,7 @@ public:
 private:
     void invalidate(const QString&,bool clear=false);
     void show_current(bool wrapped=false);
-    void search(bool backwards,bool restart);
+    void search(bool backwards);
     void update_controls();
     std::shared_ptr<const Document> document_;
     std::vector<SequenceId> selected_;
@@ -45,6 +45,6 @@ private:
     QComboBox* scope_=nullptr;
     QLabel* result_=nullptr;
     QLabel* counts_=nullptr;
-    QPushButton *find_=nullptr,*previous_=nullptr,*next_=nullptr,*cancel_=nullptr;
+    QPushButton *find_=nullptr,*previous_=nullptr,*cancel_=nullptr;
 };
 }

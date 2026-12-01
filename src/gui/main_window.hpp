@@ -59,7 +59,20 @@ private:
     void link_traces();
     void delete_traces();
     void call_double_peaks();
-    void search_blast(bool protein);
+    void search_blast(bool protein,bool local=false);
+    std::optional<PartitionId> active_partition() const;
+    bool choose_edit_scope(const QString& title,bool alwaysAsk=false);
+    std::optional<PartitionId> choose_destination_partition(const QString& title);
+    bool add_rows_to_partition(PartitionId,std::vector<Record>,std::size_t position);
+    void open_partition_result(std::shared_ptr<Document>,const QString& title,const QString& report={});
+    void start_partition_mafft(MafftConfiguration,std::optional<Document::ColumnRange>,
+                               std::vector<PartitionId>);
+    std::shared_ptr<Document> analysis_scope(const QString& title,std::optional<Document::ColumnRange>& selected);
+    std::shared_ptr<Document> trace_export_scope(const QString& title,bool multiple);
+    bool apply_trace_operation(const QString& title,const std::function<bool(std::shared_ptr<Document>,const QString&)>&,
+        const std::optional<std::vector<PartitionId>>& preselected = {});
+    bool apply_trace_processing(const QString& title,const std::vector<SequenceId>& selected,
+        const std::function<bool(std::shared_ptr<Document>,const std::vector<SequenceId>&)>&);
     void delete_selected();
     void collapse_sequences();
     void merge_sequences(bool findOverlap);
@@ -69,7 +82,7 @@ private:
     void align_mafft(bool columns);
     void align_mafft_selected();
     void align_mafft_templates(bool fragments);
-    void start_mafft(MafftConfiguration,std::optional<Document::ColumnRange>);
+    void start_mafft(MafftConfiguration,std::optional<Document::ColumnRange>,std::vector<PartitionId>);
     void show_mafft_report();
     void show_statistics();
     void show_composition();

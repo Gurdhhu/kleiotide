@@ -51,7 +51,14 @@ void write_fasta_record(std::ostream& output,std::string_view name,std::string_v
     if (!output) throw std::runtime_error("Error writing FASTA.");
 }
 void write_fasta(std::ostream& output, const Document& document, std::size_t lineWidth) {
-    for(const auto& row:document.rows())write_fasta_record(output,row.name,row.symbols.text(),lineWidth);
+    for (const auto& row : document.rows()) {
+        if (document.partitions().empty()) write_fasta_record(output,row.name,row.symbols.text(),lineWidth);
+        else {
+            auto text=row.symbols.text();
+            std::replace(text.begin(),text.end(),'~','-');
+            write_fasta_record(output,row.name,text,lineWidth);
+        }
+    }
     if (!output) throw std::runtime_error("Error writing FASTA.");
 }
 }

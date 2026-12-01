@@ -73,10 +73,20 @@ class AddDelegate final:public QStyledItemDelegate {public:using QStyledItemDele
 };
 class Dialog final:public QDialog{public:
  Model model;QTableView* table;QLabel* status;QPushButton *apply,*preview,*add;std::shared_ptr<std::atomic_bool> cancel;bool running=false,closing=false,applied=false;std::uint64_t revision=0;
- Dialog(std::shared_ptr<Document> d,std::vector<SequenceId> ids,QWidget* p):QDialog(p){setObjectName("traceLinkDialog");setWindowTitle("Link trace (AB1)");resize(1000,600);model.source=std::move(d);model.ids=std::move(ids);model.assignments.assign(model.ids.size(),-1);model.reasons.assign(model.ids.size(),"No name match — try assigning manually");
+ Dialog(std::shared_ptr<Document> d,std::vector<SequenceId> ids,QWidget* p,const QString& partition):QDialog(p){setObjectName("traceLinkDialog");setWindowTitle("Link trace (AB1)");resize(1000,600);model.source=std::move(d);model.ids=std::move(ids);model.assignments.assign(model.ids.size(),-1);model.reasons.assign(model.ids.size(),"No name match — try assigning manually");
   auto* l=new QVBoxLayout(this);auto* help=new QLabel("Assign AB1 files (click a file dropdown to choose/search). Add AB1… in a row assigns a new file there. The same trace may serve multiple sequences. Unassigned sequences and unused files are allowed. Assigned traces map automatically. Mapping certainty is separate from Phred quality.");help->setWordWrap(true);
   table=new QTableView(this);table->setObjectName("traceAssignments");table->setModel(&model);table->setItemDelegateForColumn(1,new Delegate(&model,table));table->setItemDelegateForColumn(5,new AddDelegate(table));table->setWordWrap(false);table->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);const int widths[]={180,260,100,120,230,100};for(int c=0;c<6;++c)table->setColumnWidth(c,widths[c]);table->horizontalHeader()->setSectionResizeMode(1,QHeaderView::Stretch);table->setMaximumHeight(table->horizontalHeader()->sizeHint().height()+int(std::min<std::size_t>(16,model.ids.size()))*table->verticalHeader()->defaultSectionSize()+table->horizontalScrollBar()->sizeHint().height()+4);l->addWidget(table,1);
   status=new QLabel("Add AB1 files to begin.");status->setObjectName("traceLinkStatus");status->setWordWrap(true);l->addWidget(status);auto* b=new QDialogButtonBox(QDialogButtonBox::Apply|QDialogButtonBox::Cancel);l->addWidget(b);apply=b->button(QDialogButtonBox::Apply);apply->setObjectName("traceLinkApply");apply->setEnabled(false);preview=b->addButton("Preview",QDialogButtonBox::ActionRole);preview->setObjectName("traceLinkPreview");add=b->addButton("Add AB1 files…",QDialogButtonBox::ActionRole);add->setObjectName("traceLinkAdd");b->removeButton(add);l->insertWidget(0,add,0,Qt::AlignLeft);auto firstFont=add->font();firstFont.setBold(true);add->setFont(firstFont);add->setText("Batch add AB1 files…");add->setToolTip("Load a batch of AB1 files and suggest their matching sequences.");auto* firstNote=new QLabel("Start by batch adding AB1 files; matching names are assigned automatically. Then review, correct and apply the assignments.");firstNote->setWordWrap(true);l->insertWidget(1,firstNote);l->insertWidget(l->count()-1,help);
+  if (!partition.isEmpty()) {
+   auto* heading = new QLabel(tr("Partition: %1").arg(partition), this);
+   heading->setObjectName("traceLinkPartition");
+   heading->setTextFormat(Qt::PlainText);
+   heading->setWordWrap(true);
+   auto font = heading->font();
+   font.setBold(true);
+   heading->setFont(font);
+   l->insertWidget(0, heading);
+  }
   if(auto* screen=this->screen()){const auto size=screen->availableGeometry().size();resize(std::min(1000,std::max(360,size.width()-48)),std::min(std::min(600,table->maximumHeight()+200),std::max(360,size.height()-64)));}
   model.invalidate=[this]{setProperty("traceAssignmentsRevision",property("traceAssignmentsRevision").toLongLong()+1);model.results.clear();apply->setEnabled(false);status->setText("Assignments changed; updating peak mapping…");};
   connect(add,&QPushButton::clicked,this,[this]{add_files(-1);});connect(table,&QTableView::clicked,this,[this](auto i){if(i.column()==5)add_files(i.row());else if(i.column()==1){table->edit(i);if(auto* c=table->findChild<QComboBox*>())c->showPopup();}});connect(b,&QDialogButtonBox::rejected,this,&Dialog::reject);
@@ -120,5 +130,5 @@ class Dialog final:public QDialog{public:
   w->setFuture(QtConcurrent::run([source,ids,files,assignments,cancelled,cells]{std::vector<TraceMapping> results;for(std::size_t i=0;i<ids.size();++i){TraceMapping result;try{if(cancelled->load())break;if(assignments[i]>=0)result=map_trace(source->sequence(ids[i]).symbols.text(),files[assignments[i]].original,[cancelled]{return cancelled->load();},cells);}catch(const std::exception& e){result.reason=e.what();}results.push_back(std::move(result));}return results;}));
  }
 };}
-bool link_trace_dialog(std::shared_ptr<Document> d,const std::vector<SequenceId>& ids,QWidget* p){Dialog dialog(std::move(d),ids,p);dialog.exec();return dialog.applied;}
+bool link_trace_dialog(std::shared_ptr<Document> d,const std::vector<SequenceId>& ids,QWidget* p,const QString& partition){Dialog dialog(std::move(d),ids,p,partition);dialog.exec();return dialog.applied;}
 }

@@ -28,9 +28,11 @@
 #include <QScrollBar>
 #include <QSignalBlocker>
 #include "gui/chromatogram_view.hpp"
+#include "gui/partitions_dialog.hpp"
 #include "gui/rename_dialog.hpp"
 #include "gui/groups_dialog.hpp"
 #include "core/statistics.hpp"
+#include "core/site_summary.hpp"
 #include "core/row_selection.hpp"
 #include "gui/sequence_selection.hpp"
 #include "gui/motif_navigator.hpp"
@@ -46,6 +48,8 @@
 #include <QUrl>
 #include <QClipboard>
 #include <QCheckBox>
+#include <QTableWidget>
+#include <QHeaderView>
 #include <QCloseEvent>
 #include <QResizeEvent>
 #include <QTimer>
@@ -87,6 +91,7 @@
 #include <QVBoxLayout>
 #include <QtConcurrent/QtConcurrentRun>
 #include <algorithm>
+#include <cctype>
 #include <atomic>
 #include <filesystem>
 #include <fstream>
@@ -280,25 +285,32 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), document_(std::ma
     traces_->cell_requested=[this](SequenceId id,std::size_t column){if(!busy_)view_->navigate_to_cell(id,column);};
     traces_->key_requested=[this](QKeyEvent* event){if(!busy_&&prepare_trace_edit())QApplication::sendEvent(view_,event);};
     traces_->canvas()->boundary_requested=[this](SequenceId id,std::size_t column){
-        if(!busy_)view_->navigate_to_cell(id,column,true);
+        if(!busy_)view_->navigate_to_cell(id,column+traces_->column_offset(),true);
     };
     traces_->canvas()->peak_moved=[this](SequenceId id,std::size_t ordinal,std::uint32_t sample){
         if(busy_||view_->mode()==AlignmentView::Mode::View)return;
         try{
-            const auto& row=document_->sequence(id);
+            const auto span=traces_->active_span();
+            if (!span) return;
+            const auto row=document_->trace_sequence(id,*span);
             const auto link=adjusted_trace(row,ordinal,sample);
-            if(link==row.trace)return;
-            document_->replace_many({{id,0,0,{},link}});
+            if (link==row.trace) return;
+            document_->change_trace_span(id,span->start,link);
             view_->refresh();update_state();
         }catch(const std::exception& error){statusBar()->showMessage(QString::fromUtf8(error.what()),6000);}
     };
     traces_->canvas()->insertion_base_typed=[this](SequenceId id,std::size_t column,std::uint32_t sample,char base){
         if(busy_||view_->mode()==AlignmentView::Mode::View)return;
         try{
-            const auto link=inserted_trace_call(document_->sequence(id),column,sample);
-            document_->replace_many({{id,column,0,std::string(1,base),link}});
+            const auto span=traces_->active_span();
+            if (!span) return;
+            const auto link=inserted_trace_call(document_->trace_sequence(id,*span),column,sample);
+            const auto alignmentColumn=span->start+column;
+            const Document::Replacement edit{id,alignmentColumn,0,std::string(1,base),link};
+            if (const auto part=document_->partition_at(span->start)) document_->replace_in_partition(*part,edit);
+            else document_->replace_many({edit});
             view_->refresh();update_state();
-            view_->navigate_to_cell(id,column);
+            view_->navigate_to_cell(id,alignmentColumn);
         }catch(const std::exception& error){statusBar()->showMessage(QString::fromUtf8(error.what()),6000);}
     };
     view_->viewport_changed=[this]{
@@ -470,6 +482,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), document_(std::ma
     auto sequence_transform = [this](Document::Transform operation) {
         const auto ids = view_->selected_ids();
         if (ids.empty()) { statusBar()->showMessage("Select sequence names first.", 5000); return; }
+        if (!choose_edit_scope("Sequence operation")) return;
         try { document_->transform(ids, operation); view_->refresh(); update_state(); }
         catch(const std::bad_alloc&){QMessageBox::warning(this,"Sequence operation","Not enough memory to complete this edit. Try fewer sequences or a shorter alignment.");}
         catch (const std::exception& e) { QMessageBox::warning(this, "Sequence operation", QString::fromUtf8(e.what())); }
@@ -498,7 +511,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), document_(std::ma
     auto* onePerGroup=action(sequenceSelection,"One sequence per group…",{},[this]{select_one_per_group();});onePerGroup->setObjectName("selectOnePerGroup");
     const char* typeLabels[]={"Nucleotide sequences","Protein sequences","Masks","Sequences with traces"};
     const char* typeIds[]={"selectNucleotide","selectProtein","selectMasks","selectTraces"};
-    for(int i=0;i<4;++i){auto* a=action(sequenceSelection,typeLabels[i],{},[this,i]{std::vector<SequenceId> ids;for(const auto& row:document_->rows())if(i==3?bool(row.trace):row.kind==(i==0?RowKind::Nucleotide:i==1?RowKind::Protein:RowKind::Mask))ids.push_back(row.id);view_->select_ids(ids);view_->reveal_first_selected();});a->setObjectName(typeIds[i]);}
+    for(int i=0;i<4;++i){auto* a=action(sequenceSelection,typeLabels[i],{},[this,i]{std::vector<SequenceId> ids;for(const auto& row:document_->rows())if(i==3?(bool(row.trace)||!row.traceSpans.empty()):row.kind==(i==0?RowKind::Nucleotide:i==1?RowKind::Protein:RowKind::Mask))ids.push_back(row.id);view_->select_ids(ids);view_->reveal_first_selected();});a->setObjectName(typeIds[i]);}
     sequenceSelection->addSeparator();
     action(sequenceSelection, "Select all", QKeySequence::SelectAll, [this] { view_->select_all();view_->reveal_first_selected(); });
     shortcut_hint(action(sequenceSelection, "Unselect all", {}, [this] { view_->unselect_all(); }),QKeySequence(Qt::Key_Escape));
@@ -523,6 +536,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), document_(std::ma
     action(mafft,"Align selected fragments to templates…",{},[this]{align_mafft_templates(true);});
     auto* report=mafft->addAction("Last alignment report…");connect(report,&QAction::triggered,this,[this]{show_mafft_report();});
     action(alignment, "&Flush alignment (pad ends with gaps)", {}, [this] {
+        if (!choose_edit_scope("Flush alignment")) return;
         try{document_->flush();}
         catch(const std::bad_alloc&){QMessageBox::warning(this,"Flush alignment","Not enough memory to complete this edit. The alignment was not changed.");return;}
         catch(const std::exception& e){QMessageBox::warning(this,"Flush alignment",QString::fromUtf8(e.what()));return;}
@@ -533,17 +547,89 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), document_(std::ma
     toolbar->setIconSize(QSize(20,20));toolbar->setToolButtonStyle(Qt::ToolButtonIconOnly);
     action(alignment, "&Unalign (remove all gaps)", {}, [this] {
         std::vector<SequenceId> ids; for (const auto& row : document_->rows()) ids.push_back(row.id);
+        if (!choose_edit_scope("Unalign")) return;
         try { document_->transform(ids, Document::Transform::Unalign); view_->refresh(); update_state(); }
         catch (const std::exception& e) { QMessageBox::warning(this, "Unalign", QString::fromUtf8(e.what())); }
     });
     action(alignment, "&Minimize alignment (remove all-gap columns)", {}, [this] {
+        if (!choose_edit_scope("Minimize alignment")) return;
         try { document_->minimize(); view_->refresh(); update_state(); }
         catch (const std::exception& e) { QMessageBox::warning(this, "Minimize", QString::fromUtf8(e.what())); }
     });
+    auto* removeEmpty=action(alignment,"Delete empty sequences",{},[this] {
+        std::vector<SequenceId> empty;
+        for (const auto& row:document_->rows()) {
+            if (row.kind==RowKind::Mask) continue;
+            const char unknown=row.kind==RowKind::Nucleotide?'N':'X';
+            const auto& text=row.symbols.text();
+            if (std::all_of(text.begin(),text.end(),[unknown](unsigned char c){
+                return is_gap(static_cast<char>(c)) || c=='?' || std::toupper(c)==unknown;
+            })) empty.push_back(row.id);
+        }
+        if (empty.empty()) {
+            QMessageBox::information(this,"Delete empty sequences","No empty nucleotide or protein sequences were found.");
+            return;
+        }
+        if (QMessageBox::question(this,"Delete empty sequences",
+            QString("Delete %1 sequences containing only gaps or unknown symbols? You can undo this.").arg(empty.size()),
+            QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)!=QMessageBox::Yes) return;
+        try { document_->erase_rows(empty);view_->refresh();update_state(); }
+        catch (const std::exception& e) { QMessageBox::warning(this,"Delete empty sequences",QString::fromUtf8(e.what())); }
+    });
+    removeEmpty->setObjectName("deleteEmptySequences");
+    removeEmpty->setToolTip("Delete nucleotide rows with only gaps, N or ?, and protein rows with only gaps, X or ?.");
+    alignment->setToolTipsVisible(true);
+    auto* partitions=menuBar()->addMenu("&Partitions");
+    action(partitions,"Concatenate alignments…",{},[this]{
+        if (!busy_) if (auto result=concatenate_dialog(this,fastaImport_))
+            open_partition_result(std::move(result),"Concatenated alignment");
+    })->setObjectName("concatenateAlignments");
+    action(partitions,"Manage partitions…",{},[this]{
+        if (busy_) return;
+        const auto column=view_->fragment()?std::optional<std::size_t>(view_->fragment()->start):
+            view_->caret()?std::optional<std::size_t>(view_->caret()->second):std::nullopt;
+        if (manage_partitions_dialog(this,*document_,column)) {
+            view_->refresh();
+            update_state();
+        }
+    })->setObjectName("managePartitions");
+    action(partitions,"Export partitions…",{},[this]{
+        if (!busy_) export_partitions_dialog(this,*document_);
+    })->setObjectName("exportPartitions");
+    auto* clearSegments=action(partitions,"Clear selected samples in one partition…",{},[this] {
+        if (busy_ || document_->partitions().empty()) return;
+        const auto rows=view_->selected_ids();
+        if (rows.empty()) { statusBar()->showMessage("Select sequence names first.",5000);return; }
+        QDialog dialog(this);
+        dialog.setWindowTitle("Clear selected samples in one partition");
+        QFormLayout form(&dialog);
+        QLabel help(QString("Replace the sequence data of the %1 selected sample(s) with gaps in the chosen partition. "
+            "Any linked traces in that block will be removed. Sample names, other samples and other partitions will stay in the alignment.").arg(rows.size()),&dialog);
+        help.setWordWrap(true);form.addRow(&help);
+        QComboBox choose(&dialog);
+        choose.setToolTip("Only this partition will be cleared for the selected sample names.");
+        for (const auto& part:document_->partitions()) {
+            choose.addItem(QString::fromStdString(part.name),QVariant::fromValue<qulonglong>(part.id));
+            if (active_partition()==part.id) choose.setCurrentIndex(choose.count()-1);
+        }
+        form.addRow("Partition to clear",&choose);
+        QDialogButtonBox buttons(QDialogButtonBox::Cancel,&dialog);
+        auto* clear=buttons.addButton("Clear selected data",QDialogButtonBox::AcceptRole);
+        clear->setToolTip("Replace the selected samples’ cells in this partition with gaps.");
+        form.addRow(&buttons);
+        connect(&buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
+        connect(&buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+        if (dialog.exec()!=QDialog::Accepted) return;
+        try { document_->clear_partition_segments(choose.currentData().toULongLong(),rows);view_->refresh();update_state(); }
+        catch(const std::exception& error){QMessageBox::warning(this,"Clear selected samples",QString::fromUtf8(error.what()));}
+    });
+    clearSegments->setObjectName("clearPartitionSegments");
+    clearSegments->setToolTip("Replace the selected samples’ data with gaps in one partition while keeping their rows.");
+    partitions->setToolTipsVisible(true);
     auto* blast=menuBar()->addMenu("&BLAST");
     action(blast,"NCBI nucleotide BLAST…",{},[this]{search_blast(false);})->setObjectName("nucleotideBlast");
-    action(blast,"Local nucleotide BLAST…",{},[this]{if(!busy_)local_blast_dialog(document_,view_->selected_ids(),false,this,true);})->setObjectName("localNucleotideBlast");
-    action(blast,"Local protein BLAST…",{},[this]{if(!busy_)local_blast_dialog(document_,view_->selected_ids(),true,this,true);})->setObjectName("localProteinBlast");
+    action(blast,"Local nucleotide BLAST…",{},[this]{search_blast(false,true);})->setObjectName("localNucleotideBlast");
+    action(blast,"Local protein BLAST…",{},[this]{search_blast(true,true);})->setObjectName("localProteinBlast");
     blast->addSeparator();
     action(blast,"Create a local nucleotide database file…",{},[this]{if(!busy_)create_local_database(false,this);})->setObjectName("createLocalNucleotideDatabase");
     action(blast,"Create a local protein database file…",{},[this]{if(!busy_)create_local_database(true,this);})->setObjectName("createLocalProteinDatabase");
@@ -843,11 +929,18 @@ void MainWindow::update_selection_state() {
     const auto selected=view_->selected_ids();
     if(motif_)motif_->set_document(document_,selected);
     if(traces_&&traces_->has_traces()){
-        if(const auto& fragment=view_->fragment()){
+        if (view_->name_selection_focus()) {
+            if (selected.size()==1) {
+                const auto [begin,end]=view_->visible_column_range();
+                const auto anchor=view_->caret()?view_->caret()->second:
+                    view_->last_residue_column().value_or(begin+(end-begin)/2);
+                traces_->preview_name(selected.front(),anchor);
+            }
+        } else if(const auto& fragment=view_->fragment()){
             traces_->follow_selection(fragment->ids,fragment->start);
             const bool included=std::find(fragment->ids.begin(),fragment->ids.end(),traces_->canvas()->sequence_id())!=fragment->ids.end();
             const bool blue=fragment->ids.size()==1&&(view_->mode()==AlignmentView::Mode::Rewrite||(view_->mode()==AlignmentView::Mode::Insert&&view_->insertable_selection()));
-            traces_->canvas()->set_selection(fragment->start,included?fragment->width:0,blue);
+            traces_->set_alignment_selection(fragment->start,included?fragment->width:0,blue);
         }else{
             traces_->canvas()->set_selection(0,0,false);
             if(const auto caret=view_->caret())traces_->follow_selection({caret->first},caret->second);
@@ -869,18 +962,31 @@ void MainWindow::update_selection_state() {
         enable("cutFragment",writable&&copyable&&view_->complete_selection());
         enable("pasteFragment",writable&&view_->complete_selection()&&view_->caret().has_value()&&(!fragment||(single&&(view_->mode()==AlignmentView::Mode::Rewrite||view_->insertable_selection()))));
         enable("copySequences",!selected.empty());enable("cutSequences",!selected.empty());enable("unlockSelection",edit&&fragment.has_value());enable("lockSelection",edit&&fragment.has_value());
-        const bool canMerge=selected.size()>1&&std::all_of(selected.begin(),selected.end(),[this](SequenceId id){const auto* row=document_->find_sequence(id);return row&&row->kind==RowKind::Nucleotide;});
+        const bool canMerge=document_->partitions().empty()&&selected.size()>1&&std::all_of(selected.begin(),selected.end(),[this](SequenceId id){const auto* row=document_->find_sequence(id);return row&&row->kind==RowKind::Nucleotide;});
         enable("mergeSelectedSequences",canMerge);enable("findOverlapAndMerge",canMerge);
+        enable("deleteEmptySequences",!document_->rows().empty());
+        enable("managePartitions",document_->columns()>1 || !document_->partitions().empty());
+        enable("exportPartitions",!document_->partitions().empty());
+        enable("clearPartitionSegments",!document_->partitions().empty()&&!selected.empty());
         undoAction_->setEnabled(document_->can_undo());
         redoAction_->setEnabled(document_->can_redo());
         deleteAction_->setEnabled(!selected.empty());
         if (fragment) {
-            statusBar()->showMessage(QString("Selection: columns %1–%2 · %3 rows%4")
+            QString partition;
+            if (const auto id=active_partition())
+                for (const auto& part:document_->partitions()) if (part.id==id)
+                    partition=" · "+QString::fromStdString(part.name);
+            statusBar()->showMessage(QString("Selection: columns %1–%2 · %3 rows%4%5")
                 .arg(static_cast<qulonglong>(fragment->start + 1))
                 .arg(static_cast<qulonglong>(fragment->start + fragment->width))
                 .arg(static_cast<qulonglong>(fragment->ids.size()))
+                .arg(partition)
                 .arg(edit?" · Ctrl+Left/Right: one column; Shift+Left/Right: maximum; drag to slide":""));
-        }else statusBar()->clearMessage();
+        } else if (const auto id=active_partition())
+            for (const auto& part:document_->partitions()) {
+                if (part.id==id) { statusBar()->showMessage(QString::fromStdString(part.name));break; }
+            }
+        else statusBar()->clearMessage();
     }
 }
 QMenu* MainWindow::createPopupMenu(){
@@ -970,11 +1076,13 @@ void MainWindow::install_document(std::shared_ptr<Document> document, const QStr
 }
 void MainWindow::load_files(const QStringList& paths, bool append) {
     if (busy_ || paths.isEmpty()) return;
+    const auto destination=append?choose_destination_partition("Add sequences to partition"):std::nullopt;
+    if (append && !document_->partitions().empty() && !destination) return;
     set_busy(true, append ? "Reading sequences to add…" : "Opening alignment…");
     const auto cleanDefaults=AppSettings::instance().values();
     auto* watcher = new QFutureWatcher<std::shared_ptr<ReadResult>>(this);
     connect(watcher, &QFutureWatcher<std::shared_ptr<ReadResult>>::finished, this,
-        [this, watcher, paths, append,cleanDefaults] {
+        [this, watcher, paths, append,cleanDefaults,destination] {
         const auto result = watcher->result();
         watcher->deleteLater();
         if (!result->error.isEmpty()) {
@@ -985,7 +1093,13 @@ void MainWindow::load_files(const QStringList& paths, bool append) {
         }
         try {
             if (append) {
-                document_->append(std::move(result->records)); view_->refresh();
+                if (destination) {
+                    if (!add_rows_to_partition(*destination,std::move(result->records),document_->rows().size())) {
+                        set_busy(false);return;
+                    }
+                }
+                else document_->append(std::move(result->records));
+                view_->refresh();
             } else {
                 retire_recovery();if(!openingRecovery_)clear_recovered_claim();
                 document_ = std::move(result->document);
@@ -1036,14 +1150,16 @@ void MainWindow::load_files(const QStringList& paths, bool append) {
                     if(!append&&paths.size()!=1)throw std::runtime_error("Open session files individually, or use Add sequence from file to import their sequences and linked traces.");
                     if(append){
                         auto session=read_session(input);
+                        if (!session.document.partitions().empty())
+                            throw std::invalid_argument("Open a partitioned session separately, concatenate its blocks, or paste its rows into a compatible layout.");
                         for(const auto& row:session.document.rows()){
-                            result->records.push_back({row.name,row.symbols.text(),row.kind,row.trace});
-                            result->hasTrace=result->hasTrace||bool(row.trace);
+                            result->records.push_back({row.name,row.symbols.text(),row.kind,row.trace,row.representation,0,row.protein,row.traceSpans,row.cellMarks});
+                            result->hasTrace=result->hasTrace||bool(row.trace)||!row.traceSpans.empty();
                         }
                         result->sessionNotes.append(QFileInfo(path).fileName());continue;
                     }
                     auto session=read_session(input);result->document=std::make_shared<Document>(std::move(session.document));result->viewState=std::move(session.viewState);result->report=std::move(session.alignmentReport);result->isSession=true;
-                    result->hasTrace=std::any_of(result->document->rows().begin(),result->document->rows().end(),[](const auto& row){return bool(row.trace);});continue;
+                    result->hasTrace=std::any_of(result->document->rows().begin(),result->document->rows().end(),[](const auto& row){return bool(row.trace)||!row.traceSpans.empty();});continue;
                 }
                 std::vector<Record> records;
                 try{
@@ -1066,7 +1182,7 @@ bool MainWindow::prepare_trace_edit(){
     const auto id=canvas->sequence_id();const auto& fragment=view_->fragment();
     if(fragment&&std::find(fragment->ids.begin(),fragment->ids.end(),id)!=fragment->ids.end())return true;
     if(const auto caret=view_->caret();caret&&caret->first==id)return true;
-    view_->navigate_to_cell(id,canvas->focused_column());return true;
+    view_->navigate_to_cell(id,canvas->focused_column()+traces_->column_offset());return true;
 }
 void MainWindow::add_new_sequence() {
     if (busy_) return;
@@ -1086,31 +1202,85 @@ void MainWindow::add_new_sequence() {
         std::string clean;
         for (char c : raw) if (c != ' ' && c != '\t' && c != '\n' && c != '\r') clean += c;
         const RowKind types[]={RowKind::Nucleotide,RowKind::Protein,RowKind::Mask};
-        document_->append({{name.text().toUtf8().toStdString(), std::move(clean),types[kind.currentIndex()]}});
+        std::vector<Record> records{{name.text().toUtf8().toStdString(),std::move(clean),types[kind.currentIndex()]}};
+        if (document_->partitions().empty()) document_->append(std::move(records));
+        else {
+            const auto id=choose_destination_partition("Add sequence to partition");
+            if (!id) return;
+            if (!add_rows_to_partition(*id,std::move(records),document_->rows().size())) return;
+        }
         view_->refresh(); update_state();
     } catch (const std::exception& e) { QMessageBox::warning(this, "Add sequence", QString::fromUtf8(e.what())); }
 }
-void MainWindow::link_traces(){
-    if(busy_)return;
-    const auto selected=view_->selected_ids();bool ok=false;
-    const auto scope=QInputDialog::getItem(this,"Link trace (AB1)","Sequences to include",{"Selected nucleotide sequences","All nucleotide sequences without traces"},selected.empty()?1:0,false,&ok);if(!ok)return;
-    std::vector<SequenceId> ids;for(const auto& row:document_->rows())if(row.kind==RowKind::Nucleotide&&(scope.startsWith("All")?!row.trace:std::find(selected.begin(),selected.end(),row.id)!=selected.end()))ids.push_back(row.id);
-    if(ids.empty()){QMessageBox::information(this,"Link trace","No eligible nucleotide sequences in this scope.");return;}
-    set_busy(true,"Linking traces…");
-    if(link_trace_dialog(document_,ids,this)){
-        view_->refresh();
-        traceDock_->show();
+void MainWindow::link_traces() {
+    if (busy_) return;
+    const auto selected=view_->selected_ids();
+    const auto partitions=choose_partition_scope(this,*document_,"Choose trace partitions");
+    if (!partitions) return;
+    bool ok=false;
+    const auto rowScope=QInputDialog::getItem(this,"Link trace (AB1)","Sequences to include",
+        {"Selected nucleotide sequences","All nucleotide sequences without traces"},selected.empty()?1:0,false,&ok);
+    if (!ok) return;
+    const bool changed=apply_trace_operation("Choose trace partitions",[&](std::shared_ptr<Document> source,const QString& partition) {
+        std::vector<SequenceId> ids;
+        for (const auto& row : source->rows()) if (row.kind==RowKind::Nucleotide &&
+            (rowScope.startsWith("All") ? !row.trace && row.traceSpans.empty() :
+                std::find(selected.begin(),selected.end(),row.id)!=selected.end())) ids.push_back(row.id);
+        if (ids.empty()) return false;
+        return link_trace_dialog(source,ids,this,partition);
+    },partitions);
+    if (changed) { view_->refresh();update_state();traceDock_->show(); }
+}
+void MainWindow::delete_traces() {
+    if (busy_) return;
+    const auto ids=view_->selected_ids();
+    if (ids.empty()) { QMessageBox::information(this,"Delete trace","Select sequence names first.");return; }
+    if (QMessageBox::question(this,"Delete trace links?","Remove the selected trace links from the session?",QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes) return;
+    if (apply_trace_operation("Choose trace partitions",[&](std::shared_ptr<Document> source,const QString&) {
+        std::vector<std::pair<SequenceId,std::shared_ptr<const TraceLink>>> links;
+        bool changed=false;
+        for (auto id : ids) {
+            const auto& row=source->sequence(id);
+            if (row.trace) links.push_back({id,{}});
+            const auto spans=row.traceSpans;
+            for (const auto& span : spans) { source->change_trace_span(id,span.start,{});changed=true; }
+        }
+        if (!links.empty()) { apply_trace_links(*source,links);changed=true; }
+        return changed;
+    })) { view_->refresh();update_state(); }
+}
+void MainWindow::search_blast(bool protein,bool local) {
+    if (busy_) return;
+    auto source=document_;
+    auto ids=view_->selected_ids();
+    if (!document_->partitions().empty()) {
+        const auto partitions=choose_partition_scope(this,*document_,"Choose BLAST partitions");
+        if (!partitions) return;
+        try {
+            const auto selected=ids;
+            std::vector<Record> records;
+            for (auto id : *partitions) {
+                const auto range=document_->partition_range(id);
+                const auto& parts=document_->partitions();
+                const auto name=std::find_if(parts.begin(),parts.end(),[id](const auto& part){return part.id==id;})->name;
+                for (const auto& row : document_->rows()) {
+                    if (row.kind!=(protein?RowKind::Protein:RowKind::Nucleotide) ||
+                        (!selected.empty() && std::find(selected.begin(),selected.end(),row.id)==selected.end())) continue;
+                    const auto text=row.symbols.text().substr(range.start,range.width);
+                    if (std::all_of(text.begin(),text.end(),is_gap)) continue;
+                    records.push_back({row.name+" ["+name+"]",text,row.kind});
+                }
+            }
+            if (records.empty()) throw std::invalid_argument("No query sequences have data in the chosen partitions.");
+            source=std::make_shared<Document>();source->load(std::move(records));
+            ids.clear();for (const auto& row : source->rows()) ids.push_back(row.id);
+        } catch (const std::exception& error) {
+            QMessageBox::warning(this,"BLAST partitions",QString::fromUtf8(error.what()));return;
+        }
     }
-    set_busy(false);update_state();
+    if (protein || local) local_blast_dialog(source,ids,protein,this,true);
+    else blast_dialog(source,ids,false,this,{},true);
 }
-void MainWindow::delete_traces(){
-    if(busy_)return;
-    auto ids=view_->selected_ids();if(ids.empty()){QMessageBox::information(this,"Delete trace","Select sequence names first.");return;}
-    std::vector<std::pair<SequenceId,std::shared_ptr<const TraceLink>>> links;for(auto id:ids)if(document_->sequence(id).trace)links.push_back({id,{}});if(links.empty())return;
-    if(QMessageBox::question(this,"Delete trace links?","Remove the selected session trace associations? Sequence letters and original AB1 files are retained. Undo restores the links.",QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return;
-    try{apply_trace_links(*document_,links);view_->refresh();update_state();}catch(const std::exception& e){QMessageBox::warning(this,"Delete trace",e.what());}
-}
-void MainWindow::search_blast(bool protein){if(busy_)return;if(protein)local_blast_dialog(document_,view_->selected_ids(),true,this,true);else blast_dialog(document_,view_->selected_ids(),false,this,{},true);}
 void MainWindow::set_sequence_type(){
     if(busy_)return;
     const auto ids=view_->selected_ids();
@@ -1135,30 +1305,66 @@ void MainWindow::delete_selected() {
     try{document_->erase_rows(view_->selected_ids()); view_->refresh(); update_state();}
     catch(const std::exception& e){QMessageBox::warning(this,"Delete selected sequences",QString::fromUtf8(e.what()));}
 }
+namespace {
+std::optional<RowKind> choose_mafft_molecule_scope(QWidget* parent,const Document& document,
+                                                   const std::vector<SequenceId>& ids={}) {
+    if (document.partitions().empty()) return mafft_molecule(document,ids);
+    bool nucleotide=false,protein=false;
+    for (const auto& row:document.rows()) {
+        if (!ids.empty() && std::find(ids.begin(),ids.end(),row.id)==ids.end()) continue;
+        nucleotide=nucleotide || row.kind==RowKind::Nucleotide;
+        protein=protein || row.kind==RowKind::Protein;
+    }
+    if (!nucleotide && !protein) throw std::invalid_argument("No nucleotide or protein participants.");
+    if (!(nucleotide && protein)) return protein?RowKind::Protein:RowKind::Nucleotide;
+    bool ok=false;
+    const auto kind=QInputDialog::getItem(parent,"MAFFT molecule type","Molecule type",
+                                         {"Nucleotide","Protein"},0,false,&ok);
+    if (!ok) return {};
+    return kind=="Protein"?RowKind::Protein:RowKind::Nucleotide;
+}
+}
 void MainWindow::align_mafft(bool columns){
     if(busy_)return;
-    RowKind molecule;try{molecule=mafft_molecule(*document_);}catch(const std::exception& e){statusBar()->showMessage(QString::fromUtf8(e.what()),8000);return;}
+    auto partitions=choose_partition_scope(this,*document_,"Choose MAFFT partitions");
+    if (!partitions) return;
+    std::optional<RowKind> molecule;try{molecule=choose_mafft_molecule_scope(this,*document_);}catch(const std::exception& e){statusBar()->showMessage(QString::fromUtf8(e.what()),8000);return;}
     std::optional<Document::ColumnRange> range;
     if(columns){if(!view_->fragment()){statusBar()->showMessage("Select a column range first.",5000);return;}range=Document::ColumnRange{view_->fragment()->start,view_->fragment()->width};}
-    const auto configuration=choose_mafft(this,range,{},false,molecule);if(!configuration)return;
-    start_mafft(*configuration,range);
+    if (!molecule) return;
+    const auto configuration=choose_mafft(this,range,{},false,*molecule);if(!configuration)return;
+    start_mafft(*configuration,range,std::move(*partitions));
 }
 void MainWindow::align_mafft_selected(){
     if(busy_)return;
     const auto ids=view_->selected_ids();if(ids.empty()){statusBar()->showMessage("Select sequence names first.",5000);return;}
-    RowKind molecule;try{molecule=mafft_molecule(*document_,ids);}catch(const std::exception& e){statusBar()->showMessage(QString::fromUtf8(e.what()),8000);return;}
-    auto configuration=choose_mafft(this,{}, {},true,molecule);if(!configuration)return;
-    configuration->selectedRows=ids;start_mafft(*configuration,{});
+    auto partitions=choose_partition_scope(this,*document_,"Choose MAFFT partitions");
+    if (!partitions) return;
+    std::optional<RowKind> molecule;try{molecule=choose_mafft_molecule_scope(this,*document_,ids);}catch(const std::exception& e){statusBar()->showMessage(QString::fromUtf8(e.what()),8000);return;}
+    if (!molecule) return;
+    auto configuration=choose_mafft(this,{}, {},true,*molecule);if(!configuration)return;
+    configuration->selectedRows=ids;start_mafft(*configuration,{},std::move(*partitions));
 }
 void MainWindow::align_mafft_templates(bool fragments){
     if(busy_)return;
     const auto ids=view_->selected_ids();
     if(ids.empty()){statusBar()->showMessage("Select target sequence names first.",5000);return;}
-    RowKind molecule;try{molecule=mafft_molecule(*document_,ids);}catch(const std::exception& e){statusBar()->showMessage(QString::fromUtf8(e.what()),8000);return;}
-    const auto request=choose_mafft_templates(this,*document_,ids,fragments);if(!request)return;
-    const auto configuration=choose_mafft(this,{},request,false,molecule);if(configuration)start_mafft(*configuration,{});
+    auto partitions=choose_partition_scope(this,*document_,"Choose MAFFT partitions");
+    if (!partitions) return;
+    std::optional<RowKind> molecule;try{molecule=choose_mafft_molecule_scope(this,*document_,ids);}catch(const std::exception& e){statusBar()->showMessage(QString::fromUtf8(e.what()),8000);return;}
+    if (!molecule) return;
+    auto targets=ids;
+    if (!document_->partitions().empty())
+        std::erase_if(targets,[&](auto id){return document_->sequence(id).kind!=*molecule;});
+    const auto request=choose_mafft_templates(this,*document_,targets,fragments);if(!request)return;
+    const auto configuration=choose_mafft(this,{},request,false,*molecule);if(configuration)start_mafft(*configuration,{},std::move(*partitions));
 }
-void MainWindow::start_mafft(MafftConfiguration configuration,std::optional<Document::ColumnRange> range){
+void MainWindow::start_mafft(MafftConfiguration configuration,std::optional<Document::ColumnRange> range,
+                             std::vector<PartitionId> partitions){
+    if (!partitions.empty()) {
+        start_partition_mafft(std::move(configuration),range,std::move(partitions));
+        return;
+    }
     const auto sourceTitle=path_.isEmpty()?(resultLabel_.isEmpty()?QString("Untitled"):resultLabel_):QFileInfo(path_).fileName();
     set_busy(true,"Preparing MAFFT alignment…");auto* progress=new MafftProgress(this);auto* run=new MafftRun(document_,std::move(configuration),range,this);
     progress->cancel_requested=[run]{run->cancel();};run->status=[progress,this](const QString& text){progress->set_status(text);statusBar()->showMessage(text);};run->log=[progress](const QString& text){progress->append_log(text);};
@@ -1179,6 +1385,61 @@ void MainWindow::show_statistics() {
     if(busy_)return;
     std::vector<SequenceId> ids;for(const auto& row:document_->rows())ids.push_back(row.id);
     std::shared_ptr<Document> source;try{source=std::make_shared<Document>(document_->subset(ids));}catch(const std::exception& e){QMessageBox::warning(this,"Statistics snapshot",QString::fromUtf8(e.what()));return;}
+    if (!source->partitions().empty()) {
+        QDialog dialog(this);dialog.setWindowTitle("Alignment and partition statistics");dialog.resize(1000,440);
+        QVBoxLayout layout(&dialog);
+        QComboBox molecule(&dialog);molecule.addItems({"Nucleotide","Protein"});
+        if (source->nucleotide_ids().empty()) molecule.setCurrentIndex(1);
+        layout.addWidget(&molecule);
+        QTableWidget table(&dialog);table.setEditTriggers(QAbstractItemView::NoEditTriggers);
+        const QStringList headings{"Partition","Columns","Samples","With data","Unique sequences",
+            "Distinct patterns","Informative sites","Singleton sites","Constant sites","Gap-only sites","Unknown-only sites"};
+        table.setColumnCount(headings.size());table.setHorizontalHeaderLabels(headings);
+        layout.addWidget(&table);
+        QDialogButtonBox buttons(QDialogButtonBox::Close,&dialog);layout.addWidget(&buttons);
+        auto* copy=buttons.addButton("Copy table",QDialogButtonBox::ActionRole);
+        connect(&buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+        connect(copy,&QPushButton::clicked,&dialog,[&]{
+            QString text=headings.join('\t')+'\n';
+            for (int i=0;i<table.rowCount();++i) {
+                QStringList cells;for (int c=0;c<table.columnCount();++c) cells<<table.item(i,c)->text();
+                text+=cells.join('\t')+'\n';
+            }
+            QApplication::clipboard()->setText(text);
+        });
+        const auto calculate=[&]{
+            table.setRowCount(0);
+            try {
+                const auto kind=molecule.currentIndex()?RowKind::Protein:RowKind::Nucleotide;
+                const auto add=[&](const Document& document,const QString& name) {
+                    const auto stats=alignment_statistics(document,{},kind);
+                    std::size_t occupied=0;
+                    for (const auto& row:document.rows()) if (row.kind==kind) {
+                        const auto hasData=[kind](char c) {
+                            if (kind==RowKind::Nucleotide) return nucleotide_state(c)!=15 && !is_gap(c);
+                            const auto state=protein_state(c);
+                            return state && state!=((1U<<20)-1);
+                        };
+                        occupied+=std::any_of(row.symbols.text().begin(),row.symbols.text().end(),hasData);
+                    }
+                    const int r=table.rowCount();table.insertRow(r);
+                    table.setItem(r,0,new QTableWidgetItem(name));
+                    const std::size_t values[]{document.columns(),stats.sequences,occupied,stats.uniqueSequences,
+                        stats.patterns,stats.informative,stats.singleton,stats.constant,stats.gapOnly,stats.nOnly};
+                    for (int i=0;i<10;++i) table.setItem(r,i+1,new QTableWidgetItem(QString::number(values[i])));
+                };
+                add(*source,"Overall");
+                for (const auto& part:source->partitions())
+                    add(source->partition_document(part.id),QString::fromStdString(part.name));
+                copy->setEnabled(true);table.resizeColumnsToContents();
+            } catch(const std::exception& error) {
+                table.setRowCount(0);copy->setEnabled(false);
+                QMessageBox::warning(&dialog,"Alignment statistics",QString::fromUtf8(error.what()));
+            }
+        };
+        connect(&molecule,&QComboBox::currentIndexChanged,&dialog,calculate);
+        calculate();dialog.exec();return;
+    }
     auto* dialog=new QDialog(this);dialog->setAttribute(Qt::WA_DeleteOnClose);dialog->setObjectName("alignmentStatistics");dialog->setWindowTitle("Alignment statistics");dialog->resize(560,420);
     auto* layout=new QVBoxLayout(dialog);auto* form=new QFormLayout;layout->addLayout(form);
     auto* molecule=new QComboBox(dialog);molecule->setObjectName("statisticsMolecule");molecule->addItems({"Nucleotide","Protein"});molecule->setToolTip("Calculate statistics for rows of this molecule type; masks and other rows are excluded.");form->addRow("Molecule type",molecule);
@@ -1303,8 +1564,18 @@ void MainWindow::select_regex(bool sequences) {
         std::vector<SequenceId> ids;
         for (const auto& row : document.rows()) {
             const auto& source = sequences ? row.symbols.text() : row.name;
-            if (expression.match(QString::fromUtf8(source.data(), static_cast<qsizetype>(source.size()))).hasMatch())
-                ids.push_back(row.id);
+            const auto matches=[&](std::string_view value) {
+                return expression.match(QString::fromUtf8(value.data(),static_cast<qsizetype>(value.size()))).hasMatch();
+            };
+            if (!sequences || document.partitions().empty()) {
+                if (matches(source)) ids.push_back(row.id);
+            } else {
+                std::size_t offset=0;
+                for (const auto& part : document.partitions()) {
+                    if (matches(std::string_view(source).substr(offset,part.width))) { ids.push_back(row.id);break; }
+                    offset+=part.width;
+                }
+            }
         }
         return ids;
     });

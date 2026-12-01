@@ -30,11 +30,15 @@ void Document::apply_groups(std::vector<SequenceGroup> groups,const std::vector<
 Document Document::subset(const std::vector<SequenceId>& ids)const {
     std::unordered_set<SequenceId> chosen;for(auto id:ids){(void)sequence(id);if(!chosen.insert(id).second)throw std::invalid_argument("Repeated clipboard row.");}
     std::vector<Record> records;std::vector<SequenceId> stable;std::unordered_set<GroupId> used;
-    for(const auto& row:rows_)if(chosen.contains(row.id)){records.push_back({row.name,row.symbols.text(),row.kind,row.trace,row.representation,row.groupId,row.protein});stable.push_back(row.id);used.insert(row.groupId);}
+    for(const auto& row:rows_)if(chosen.contains(row.id)){records.push_back({row.name,row.symbols.text(),row.kind,row.trace,row.representation,row.groupId,row.protein,row.traceSpans,row.cellMarks});stable.push_back(row.id);used.insert(row.groupId);}
     std::vector<SequenceGroup> groups;for(const auto& g:groups_)if(used.contains(g.id))groups.push_back(g);
-    Document result;result.restore_session(std::move(records),stable,nextSequenceId_,std::move(groups),nextGroupId_,translation_);return result;
+    Document result;result.restore_session(std::move(records),stable,nextSequenceId_,std::move(groups),nextGroupId_,translation_);result.restore_partitions(partitions_);return result;
 }
 void Document::insert_document(const Document& incoming,std::size_t position){
+    if (incoming.partitions_.size()!=partitions_.size() ||
+        !std::equal(incoming.partitions_.begin(),incoming.partitions_.end(),partitions_.begin(),
+                    [](const auto& a,const auto& b){return a.name==b.name&&a.width==b.width;}))
+        throw std::invalid_argument("The pasted sequence partitions differ. Open the copied alignment in a new window.");
     auto catalog=groups_;auto next=nextGroupId_;std::unordered_map<GroupId,GroupId> mapping;
     for(const auto& source:incoming.groups_){auto name=source.name;unsigned suffix=2;
         for(;;){const auto match=std::find_if(catalog.begin(),catalog.end(),[&](const auto& g){return g.name==name;});
@@ -44,7 +48,7 @@ void Document::insert_document(const Document& incoming,std::size_t position){
             mapping[source.id]=next;catalog.push_back({next++,std::move(name),source.color});break;
         }
     }
-    std::vector<Record> records;for(const auto& row:incoming.rows_)records.push_back({row.name,row.symbols.text(),row.kind,row.trace,row.representation,row.groupId?mapping.at(row.groupId):0,row.protein});
+    std::vector<Record> records;for(const auto& row:incoming.rows_)records.push_back({row.name,row.symbols.text(),row.kind,row.trace,row.representation,row.groupId?mapping.at(row.groupId):0,row.protein,row.traceSpans,row.cellMarks});
     insert_records(std::move(records),position,std::move(catalog));
 }
 }

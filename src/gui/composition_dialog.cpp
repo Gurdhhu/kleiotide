@@ -87,6 +87,7 @@ private:
 void MainWindow::show_composition(){
     if(busy_)return;
     std::optional<Document::ColumnRange> columns;if(const auto& f=view_->fragment())columns=Document::ColumnRange{f->start,f->width};
-    CompositionDialog dialog(document_,view_->selected_ids(),columns,this);set_busy(true,"Nucleotide composition…");dialog.exec();set_busy(false);
+    const auto source=analysis_scope("Choose composition partitions",columns);if(!source)return;
+    CompositionDialog dialog(source,view_->selected_ids(),columns,this);set_busy(true,"Nucleotide composition…");dialog.exec();set_busy(false);
 }
 }

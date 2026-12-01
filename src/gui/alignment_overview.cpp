@@ -57,11 +57,14 @@ void AlignmentOverview::set_limits(std::size_t workspace,int delayMs){
 }
 void AlignmentOverview::refresh(){
     if(!document_)return;
+    const int minimum=document_->partitions().empty()?65:85;
+    if(minimumHeight()!=minimum) { setMinimumHeight(minimum);plot_=QPixmap{}; }
     if(requested_!=document_->content_id()){
         requested_=document_->content_id();work_.stop();
         if(!scan_||!scan_->update(*document_))scan_.reset();
         bins_.clear();plot_=QPixmap{};error_.clear();debounce_.start();
     }
+    if(plot_.isNull())rebuild_plot();
     update();
 }
 bool AlignmentOverview::ready()const{return document_&&scan_&&scan_->complete()&&scan_->revision()==document_->content_id();}
@@ -79,7 +82,10 @@ void AlignmentOverview::advance_scan(){
     }catch(const std::exception&e){work_.stop();error_=QString::fromUtf8(e.what());}
     update();
 }
-QRect AlignmentOverview::plot_rect()const{return QRect(10,26,std::max(1,width()-20),std::max(1,height()-47));}
+QRect AlignmentOverview::plot_rect()const{
+    const int heading=document_&&!document_->partitions().empty()?20:0;
+    return QRect(10,26+heading,std::max(1,width()-20),std::max(1,height()-47-heading));
+}
 void AlignmentOverview::rebuild_plot(){
     if(!ready())return;
     const auto rect=plot_rect();bins_=scan_->bins(static_cast<std::size_t>(rect.width()));dpr_=devicePixelRatioF();
@@ -139,6 +145,29 @@ void AlignmentOverview::paintEvent(QPaintEvent*){
         p.setPen(QColor(55,64,73));p.drawText(QRect(10,area.bottom()+2,width()-20,18),Qt::AlignLeft|Qt::AlignVCenter,QString("1  ·  Click or drag to navigate  ·  Viewing %1–%2").arg(static_cast<qulonglong>(begin+1)).arg(static_cast<qulonglong>(end)));
         p.drawText(QRect(10,area.bottom()+2,width()-20,18),Qt::AlignRight|Qt::AlignVCenter,QString::number(static_cast<qulonglong>(document_->columns())));
     }
+    if (document_ && document_->columns() && !document_->partitions().empty()) {
+        std::size_t start=0;
+        p.setPen(QPen(QColor(29,78,108),2));
+        const auto x_at=[&](std::size_t column){
+            return area.left()+static_cast<int>(static_cast<double>(column)*area.width()/document_->columns());
+        };
+        const QFontMetrics metrics(p.font());
+        for (const auto& part : document_->partitions()) {
+            const auto x=x_at(start);
+            if (start) {
+                p.setPen(QPen(QColor(29,78,108),2));
+                p.drawLine(x,area.top()-5,x,area.bottom());
+            }
+            start+=part.width;
+            const int available=x_at(start)-x-5;
+            const auto title=metrics.elidedText(QString::fromStdString(part.name),Qt::ElideRight,std::max(0,available-3));
+            if (!title.isEmpty()) {
+                const QRect badge(x+3,area.top()-19,metrics.horizontalAdvance(title)+4,14);
+                p.fillRect(badge,QColor(219,233,242));
+                p.setPen(QColor(29,78,108));p.drawText(badge.adjusted(2,0,0,0),Qt::AlignVCenter,title);
+            }
+        }
+    }
 }
 void AlignmentOverview::navigate(const QPoint& point){
     if(!document_||!document_->columns())return;
@@ -177,6 +206,15 @@ bool AlignmentOverview::event(QEvent* event){
 }
 void AlignmentOverview::show_tooltip(const QPoint& point,const QPoint& global){
     const auto area=plot_rect();
+    if(document_ && !document_->partitions().empty() && area.left()<=point.x() && point.x()<=area.right()
+       && point.y()>=area.top()-20 && point.y()<area.top()){
+        const auto column=static_cast<std::size_t>((point.x()-area.left())*static_cast<double>(document_->columns())/area.width());
+        const auto id=document_->partition_at(column);
+        for(const auto& part:document_->partitions()) if(id==part.id){
+            QToolTip::showText(global,QString::fromStdString(part.name).toHtmlEscaped(),this);
+            return;
+        }
+    }
     if(ready()&&area.contains(point)&&!bins_.empty()){
         const auto index=std::min(bins_.size()-1,static_cast<std::size_t>(point.x()-area.left())*bins_.size()/static_cast<std::size_t>(area.width()));const auto&bin=bins_[index];
         const auto conservation=bin.hasInformation?QString("%1%").arg(bin.conservation*100,0,'f',1):QString("No information");

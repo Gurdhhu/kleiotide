@@ -78,9 +78,10 @@ private:
 bool edit_trace_quality(std::shared_ptr<Document> source,const std::vector<SequenceId>& selected,QualityOperation operation,QWidget* parent){QualityDialog dialog(std::move(source),selected,operation,parent);dialog.exec();return dialog.changed;}
 void MainWindow::quality_edit(bool trim){
     if(busy_)return;
-    const auto ids=view_->selected_ids();set_busy(true,"Trace-quality editing…");
-    const bool changed=edit_trace_quality(document_,ids,trim?QualityOperation::TrimEnds:QualityOperation::CallsToN,this);
-    if(changed)view_->refresh();
-    set_busy(false);
+    const auto ids=view_->selected_ids();
+    const bool changed=apply_trace_processing("Choose trace-quality partitions",ids,[&](auto source,const auto& scope) {
+        return edit_trace_quality(source,scope,trim?QualityOperation::TrimEnds:QualityOperation::CallsToN,this);
+    });
+    if (changed) { view_->refresh();update_state(); }
 }
 }

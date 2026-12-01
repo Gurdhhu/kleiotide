@@ -421,8 +421,11 @@ ChromatogramPanel::ChromatogramPanel(QWidget* parent):QWidget(parent) {
     position_=new QLabel(this);position_->setObjectName("tracePosition");position_->setWordWrap(true);layout->addWidget(position_);
     connect(zoom,qOverload<int>(&QSpinBox::valueChanged),canvas_,&TraceCanvas::set_zoom);
     connect(gain,qOverload<int>(&QSpinBox::valueChanged),canvas_,&TraceCanvas::set_gain);
-    connect(choices_,qOverload<int>(&QComboBox::currentIndexChanged),this,[this]{update_row();if(const auto* row=current_row()){update_position(0);if(cell_requested)cell_requested(row->id,0);}});
-    canvas_->cell_requested=[this](SequenceId id,std::size_t column){update_position(column);if(cell_requested)cell_requested(id,column);};
+    connect(choices_,qOverload<int>(&QComboBox::currentIndexChanged),this,[this]{
+        choose_sequence(choices_->currentData().toULongLong());
+        if (const auto* row=current_row()) { update_position(0);if (cell_requested) cell_requested(row->id,column_offset()); }
+    });
+    canvas_->cell_requested=[this](SequenceId id,std::size_t column){update_position(column);if(cell_requested)cell_requested(id,column+column_offset());};
     canvas_->key_requested=[this](QKeyEvent* event){if(key_requested)key_requested(event);};
     canvas_->setToolTip("In Edit, drag a Current call to move it. Click a deleted imported call or an open signal position and type a nucleotide to insert it there.");
     canvas_->evidence_selected=[this](const QString& text){position_->setText(text);};
@@ -435,22 +438,47 @@ void ChromatogramPanel::set_residue_palette(ResiduePalette palette,const CustomR
 }
 bool ChromatogramPanel::has_traces()const {return choices_->count()!=0;}
 const Sequence* ChromatogramPanel::current_row() const {
-    if(!document_||choices_->currentIndex()<0)return nullptr;
-    const auto id=choices_->currentData().toULongLong();for(const auto& row:document_->rows())if(row.id==id&&row.trace)return &row;return nullptr;
+    return displayed_?&*displayed_:nullptr;
 }
 void ChromatogramPanel::set_document(Document* document) {
-    canvas_->set_alignment_columns(document?document->columns():0);
     if(document_==document&&document&&state_==document->state_id())return;
-    const auto previous=choices_->currentData().toULongLong();const bool same=document_==document;
+    const auto previous=canvas_->sequence_id();
+    const auto column=canvas_->focused_column()+column_offset();
+    const bool same=document_==document;
     document_=document;state_=document?document->state_id():0;
-    QSignalBlocker block(choices_);choices_->clear();traceChoices_.clear();int selected=-1;
-    std::size_t rowIndex=0;
-    if(document)for(const auto& row:document->rows()){++rowIndex;if(!row.trace)continue;
-        const int index=choices_->count();choices_->addItem(QString("%1 · %2").arg(static_cast<qulonglong>(rowIndex)).arg(QString::fromUtf8(row.name.c_str())),QVariant::fromValue<qulonglong>(row.id));
-        traceChoices_.insert(row.id,index);
-        if(same&&row.id==previous)selected=index;
+    displayed_.reset();
+    {
+        QSignalBlocker block(choices_);
+        choices_->clear();traceChoices_.clear();
+        std::size_t rowIndex=0;
+        if (document) for (const auto& row : document->rows()) {
+            ++rowIndex;
+            if (!row.trace && row.traceSpans.empty()) continue;
+            traceChoices_.insert(row.id,choices_->count());
+            choices_->addItem(QString("%1 · %2").arg(rowIndex).arg(QString::fromStdString(row.name)),
+                              QVariant::fromValue<qulonglong>(row.id));
+        }
     }
-    choices_->setCurrentIndex(selected);update_row();
+    display_at(same?previous:0,column);
+}
+void ChromatogramPanel::display_at(SequenceId id,std::size_t column) {
+    const auto* row=id && document_?document_->find_sequence(id):nullptr;
+    const auto span=row?document_->trace_span(id,column):std::nullopt;
+    {
+        QSignalBlocker block(choices_);
+        choices_->setCurrentIndex(span?traceChoices_.value(id,-1):-1);
+    }
+    if (!span) {
+        span_.reset();displayed_.reset();update_row();
+        if (row) source_->setText(document_->partitions().empty()?"No trace linked":"No trace linked in this partition");
+        return;
+    }
+    if (!displayed_ || displayed_->id!=id || span_!=span) {
+        displayed_=document_->trace_sequence(id,*span);
+        span_=span;
+        canvas_->set_alignment_columns(document_->partitions().empty()&&row->trace?document_->columns():span->width);
+        update_row();
+    }
 }
 void ChromatogramPanel::update_row() {
     const auto* row=current_row();canvas_->set_sequence(row);
@@ -459,6 +487,9 @@ void ChromatogramPanel::update_row() {
     source_->setText(QString("%1 · %2 base calls · %3 signal samples/channel · %4 · original signal")
         .arg(QFileInfo(QString::fromUtf8(traceData.sourcePath.c_str())).fileName()).arg(static_cast<qulonglong>(traceData.calls.size()))
         .arg(static_cast<qulonglong>(traceData.channels[0].size())).arg(row->trace->reversed?"reverse complement":"forward"));
+    if (const auto id=document_->partition_at(column_offset()))
+        for (const auto& part:document_->partitions()) if (part.id==id)
+            source_->setText(QString::fromStdString(part.name)+" · "+source_->text());
     source_->setToolTip(QString::fromUtf8(traceData.sourcePath.c_str())+"\nSample: "+QString::fromUtf8(traceData.sampleName.c_str())+QString("\nImported ABIF call/peak set: %1\nSignal samples are amplitude measurements in each of the four channels.\nSave a .kleio session to retain traces; FASTA export stores sequence text only.").arg(traceData.callSet));
     update_position(canvas_->focused_column());
 }
@@ -466,28 +497,41 @@ void ChromatogramPanel::update_position(std::size_t column) {
     if(current_row()){canvas_->focus_column(column,false);position_->setText(position_text(canvas_->position(column),column));}
 }
 void ChromatogramPanel::choose_sequence(SequenceId id) {
-    QSignalBlocker block(choices_);
-    choices_->setCurrentIndex(traceChoices_.value(id,-1));
-    update_row();
+    const auto* row=id&&document_?document_->find_sequence(id):nullptr;
+    const auto start=row&&!row->traceSpans.empty()?row->traceSpans.front().start:0;
+    display_at(id,start);
 }
 void ChromatogramPanel::follow_selection(const std::vector<SequenceId>& ids,std::optional<std::size_t> column) {
     const auto current=canvas_->sequence_id();
-    const auto eligible=[&](SequenceId id){
-        if(!column||!traceChoices_.contains(id))return false;
-        const auto* row=document_->find_sequence(id);
-        return row&&*column<=row->symbols.size();
+    const auto eligible=[&](SequenceId id) {
+        return column && document_ && document_->find_sequence(id) && document_->trace_span(id,*column);
     };
     SequenceId next=0;
-    if(std::find(ids.begin(),ids.end(),current)!=ids.end()&&eligible(current))next=current;
-    else for(auto id:ids)if(eligible(id)){next=id;break;}
-    if(next!=current)choose_sequence(next);
-    if(next){
-        update_position(*column);
-        if(!canvas_->interaction_active())canvas_->center_column(*column);
+    if (std::find(ids.begin(),ids.end(),current)!=ids.end() && eligible(current)) next=current;
+    else for (auto id : ids) if (eligible(id)) { next=id;break; }
+    display_at(next?next:ids.size()==1?ids.front():0,column.value_or(0));
+    if (next) {
+        const auto local=std::clamp(*column,span_->start,span_->start+span_->width)-span_->start;
+        update_position(local);
+        if (!canvas_->interaction_active()) canvas_->center_column(local);
     }
 }
+void ChromatogramPanel::preview_name(SequenceId id,std::size_t column) {
+    if (const auto* row=document_?document_->find_sequence(id):nullptr;row && row->trace)
+        column=std::min(column,row->symbols.size());
+    follow_selection({id},column);
+    set_alignment_selection(0,0,false);
+}
+void ChromatogramPanel::set_alignment_selection(std::size_t start,std::size_t width,bool blue) {
+    if (!span_ || !width) { canvas_->set_selection(0,0,false);return; }
+    const auto first=std::max(start,span_->start),last=std::min(start+width,span_->start+span_->width);
+    canvas_->set_selection(first-span_->start,last>first?last-first:0,blue);
+}
 void ChromatogramPanel::follow_viewport(std::size_t begin,std::size_t end) {
-    if(!canvas_->sequence_id()||begin>=end||canvas_->interaction_active())return;
-    const auto focus=canvas_->focused_column();canvas_->center_column(focus>=begin&&focus<end?focus:begin+(end-begin)/2);
+    if (!canvas_->sequence_id() || !span_ || begin>=end || canvas_->interaction_active()) return;
+    begin=std::max(begin,span_->start);end=std::min(end,span_->start+span_->width);
+    if (begin>=end) return;
+    const auto focus=canvas_->focused_column()+span_->start;
+    canvas_->center_column((focus>=begin&&focus<end?focus:begin+(end-begin)/2)-span_->start);
 }
 }

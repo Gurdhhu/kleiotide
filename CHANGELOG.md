@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.31.1 — testing
+
+- Concatenation expands native partitions into editable input rows, reports overall missingness and warns about unmatched partitions or duplicate keys. The optional coverage filter keeps samples present in enough partitions, and the coverage table starts collapsed.
+- Partition labels stay visible above the alignment ruler and appear in the overview. Edits across boundaries warn before changing data, including drag operations. Batch AB1 linking labels the current partition.
+- MAFFT asks for partition scope before settings. Align selected sequences returns only the selected rows and chosen partitions.
+- Manage partitions supports double-click renaming and lists which partitions will be deleted. Clearing selected data and exporting partition models have more explicit controls. The Alignment menu can delete missing-only sequences.
+- Find advances through cached motif hits. Clicking an alignment cell resumes chromatogram following after a sequence-name preview.
+
+## 0.31.0 — testing
+
+- Concatenate nucleotide or protein alignments by complete names, identifiers extracted from names, or a sample mapping table. Preview sample coverage and export the supermatrix with a partition scheme.
+- Split, merge, rename, reorder, or delete independently editable partitions. Save their boundaries and trace mappings in native sessions. Choose partitions for alignment, analysis, and trace operations.
+- Preview a chromatogram by selecting one sequence name. The alignment caret stays in place.
+
 ## 0.30.5 — testing
 
 - Check GitHub for updates from Help and verify compatible downloads before installing. Windows setup identifies the installed release and offers to keep that account’s settings during replacement.

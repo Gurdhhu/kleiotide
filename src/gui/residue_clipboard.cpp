@@ -8,7 +8,7 @@ std::optional<std::vector<std::string>> AlignmentView::selected_residue_rows()co
     return any?std::optional(std::move(result)):std::nullopt;
 }
 bool AlignmentView::cut_residues(){
-    if((mode_!=Mode::Insert&&mode_!=Mode::Rewrite)||!selected_residue_rows())return false;
+    if((mode_!=Mode::Insert&&mode_!=Mode::Rewrite)||!selected_residue_rows()||!allow_fragment_edit())return false;
     const auto first=fragment_->ids.front();
     const auto start=fragment_->start;
     delete_residues(false);

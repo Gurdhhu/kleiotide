@@ -1,0 +1,150 @@
+#include "core/concatenation.hpp"
+#include "core/fasta.hpp"
+#include "core/row_selection.hpp"
+#include "core/session.hpp"
+#include "core/translation.hpp"
+
+#include <cmath>
+#include <iostream>
+#include <sstream>
+#include <stdexcept>
+
+using namespace kleiotide;
+
+namespace {
+void require(bool condition,const char* explanation) {
+    if (!condition) throw std::runtime_error(explanation);
+}
+void reject(const auto& action) {
+    try { action(); }
+    catch (const std::invalid_argument&) { return; }
+    throw std::runtime_error("Expected an invalid partition operation to be rejected.");
+}
+std::shared_ptr<const TraceLink> trace(std::string calls) {
+    auto original=std::make_shared<Chromatogram>();
+    original->calls=std::move(calls);
+    original->quality.assign(original->calls.size(),35);
+    for (auto& channel : original->channels) channel.assign(128,0);
+    auto link=std::make_shared<TraceLink>();
+    link->original=original;
+    for (std::size_t i=0;i<original->calls.size();++i) {
+        original->peaks.push_back(12+8*i);
+        link->originalCalls.push_back(i);
+    }
+    return link;
+}
+Document roundtrip(const Document& document) {
+    std::ostringstream output;
+    write_session(output,document);
+    std::istringstream input(output.str());
+    const auto session=read_session(input);
+    require(session.formatVersion==8,"Partition and trace span format was not written.");
+    return session.document;
+}
+}
+
+int main() try {
+    Document its,lsu;
+    const auto itsTrace=trace("ACT"),lsuTrace=trace("GCT");
+    its.load({{"ITS_A suffix","AC~T",RowKind::Nucleotide,itsTrace},
+              {"ITS_B suffix","AC"}, {"ignored","#####",RowKind::Mask}});
+    lsu.load({{"LSU_A suffix","GCT",RowKind::Nucleotide,lsuTrace},
+              {"LSU_C suffix","G-T"}});
+    const std::vector<ConcatenationInput> inputs{{"ITS",&its},{"LSU",&lsu}};
+    const auto identifier=[](std::size_t,std::string_view name) {
+        return std::string(name.substr(name.find('_')+1,1));
+    };
+    const auto exact=preview_concatenation(inputs,RowKind::Nucleotide);
+    require(exact.samples.size()==4,"Exact matching improperly removed header fields.");
+    const auto preview=preview_concatenation(inputs,RowKind::Nucleotide,{},identifier);
+    require(preview.width==7 && preview.samples.size()==3 && preview.occupancy==std::vector<std::size_t>{0,2,1},
+            "Identifier matching returned the wrong sample occupancy or widths.");
+    require(preview.excluded==std::vector<std::size_t>{1,0},"Mask was not excluded.");
+    require(std::abs(preview.missingPercent-100.0*11/21)<0.00001 &&
+            preview.hasSharedData==std::vector<bool>{true,true},"Padded, absent or gapped sites were counted as known.");
+    const auto filtered=preview_concatenation(inputs,RowKind::Nucleotide,{},identifier,2);
+    require(filtered.samples.size()==1 && filtered.samples.front().name=="A" && filtered.filteredSamples==2 &&
+            filtered.occupancy==std::vector<std::size_t>{0,0,1} &&
+            std::abs(filtered.missingPercent-100.0/7)<0.00001,"Minimum partition coverage and missingness must use retained samples.");
+    Document disconnected;
+    disconnected.load({{"ITS_A suffix","NN?"},{"ITS_B suffix","~~~"},{"unshared","TAG"}});
+    const auto isolated=preview_concatenation({{"ITS",&its},{"Ragged",&disconnected}},RowKind::Nucleotide);
+    require(isolated.hasSharedData==std::vector<bool>{false,false},"Unknown-only and gap-only rows cannot connect partitions.");
+    const auto allFiltered=preview_concatenation({{"ITS",&its},{"Ragged",&disconnected}},RowKind::Nucleotide,{},{},2);
+    require(allFiltered.samples.empty() && allFiltered.filteredSamples==3,"Empty results must report all excluded samples.");
+
+    const std::vector<std::vector<std::string>> mapping{{"new_A","ITS_A suffix","LSU_A suffix"},{"new_C","","LSU_C suffix"}};
+    const auto mapped=preview_concatenation(inputs,RowKind::Nucleotide,mapping);
+    require(mapped.samples[1].sources[0]==0 && mapped.unmapped[0]==1,"Blank and unmapped table cells were not distinguished.");
+    reject([&]{preview_concatenation(inputs,RowKind::Nucleotide,{},[](auto,auto){return "duplicate";});});
+    reject([&]{preview_concatenation(inputs,RowKind::Nucleotide,{},[](auto,auto){return "";});});
+    reject([&]{preview_concatenation(inputs,RowKind::Nucleotide,
+        std::vector<std::vector<std::string>>{{"wrong","ITS_X",""}});});
+
+    auto result=concatenate_alignments(inputs,preview);
+    std::ostringstream fasta;
+    write_fasta(fasta,result);
+    require(fasta.str()==">A\nAC-TGCT\n>B\nAC-----\n>C\n----G-T\n","FASTA padding crossed a partition boundary.");
+    require(partition_scheme(result.partitions(),RowKind::Nucleotide,PartitionFormat::Raxml)=="DNA, ITS = 1-4\nDNA, LSU = 5-7\n",
+            "Scheme coordinates disagree with FASTA.");
+    require(result.sequence(1).traceSpans.size()==2 && !result.sequence(2).traceSpans.size(),
+            "Expected two independent trace links.");
+    const auto hit=select_motif(result,"TG",{true,false,false});
+    require(hit.empty(),"Motif was found across a partition boundary.");
+    result.mark_cells(1,{{4,5}});
+    reject([&]{result.replace(1,3,2,"AA");});
+    result.replace(1,2,0,"C");
+    require(result.partition_range(2).start==5 && result.sequence(1).symbols.text()=="ACC~TGCT",
+            "Insert did not shift the intact LSU partition.");
+    require(result.sequence(1).traceSpans[1].start==5 && result.sequence(1).traceSpans[1].link==lsuTrace,
+            "Insert modified an adjacent trace.");
+    require(result.sequence(1).cellMarks==std::vector<CellRange>{{5,6}},"Insert did not move column marks.");
+    result.undo();
+    require(result.partition_range(2).start==4 && result.sequence(1).cellMarks==std::vector<CellRange>{{4,5}},
+            "Undo did not restore layout and marks.");
+    result.redo();
+    auto saved=roundtrip(result);
+    require(saved.partitions()==result.partitions() && saved.sequence(1).traceSpans.size()==2,
+            "Reopening lost partition or trace metadata.");
+    saved.reorder_partitions({2,1});
+    require(saved.sequence(1).symbols.text()=="GCTACC~T" && saved.sequence(1).traceSpans.front().start==0,
+            "Reorder did not carry trace evidence with its columns.");
+    saved.split_partition(1,"LSU first","LSU last");
+    require(saved.sequence(1).traceSpans.size()==3 &&
+            saved.sequence(1).traceSpans[0].link->original==saved.sequence(1).traceSpans[1].link->original,
+            "Split did not divide mapping while sharing its original signal.");
+    saved.clear_partitions();
+    require(saved.partitions().empty() && roundtrip(saved).sequence(1).traceSpans.size()==3,
+            "Clear partitioning dropped trace spans.");
+    saved.replace(1,4,1,"A");
+    require(saved.sequence(1).traceSpans.size()==3,"Ordinary writing dropped independent trace links.");
+
+    result.set_edit_partition_scope(1);
+    result.transform({1},Document::Transform::ReverseComplement);
+    require(result.sequence(1).traceSpans.front().link->reversed && result.sequence(1).traceSpans.back().link==lsuTrace,
+            "Reverse complement crossed a partition boundary.");
+    result.add_partition_records(2,{{"D","TCA"}},result.rows().size());
+    require(result.rows().back().symbols.text()=="~~~~~TCA","Added sequence was not gap-padded in other partitions.");
+    result.add_partition_records(2,{{"B","TACTA"}},result.rows().size(),true);
+    require(result.rows().size()==4 && result.partition_range(2).width==5 &&
+            result.sequence(2).symbols.text().ends_with("TACTA"),
+            "Adding a longer matching sequence failed to grow and fill the empty segment.");
+    result.undo();
+    require(result.partition_range(2).width==3 && result.sequence(2).symbols.text().ends_with("~~~"),
+            "Undo did not restore the empty segment and scheme width.");
+    result.clear_partition_segments(2,{1});
+    require(result.sequence(1).traceSpans.size()==1 && result.sequence(1).symbols.text().ends_with("~~~"),
+            "Clearing one segment changed another trace or retained data.");
+    result.undo();
+    auto settings=result.partition_translation(2);
+    settings.frame=2;result.set_partition_translation(2,settings);
+    TranslationScan translation(result,settings,{},result.partition_range(2));
+    while (!translation.step(result)) {}
+    for (const auto& codon : translation.result().map.codons)
+        require(codon.first()>=result.partition_range(2).start,"Translation crossed the partition boundary.");
+    std::cout<<"Concatenation, partition transactions, traces and session format verified.\n";
+    return 0;
+} catch (const std::exception& error) {
+    std::cerr<<error.what()<<'\n';
+    return 1;
+}

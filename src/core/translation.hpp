@@ -43,11 +43,13 @@ struct TranslationResult {
 };
 class TranslationScan {
 public:
-    TranslationScan(const Document&,TranslationSettings,std::vector<SequenceId> ids={});
+    TranslationScan(const Document&,TranslationSettings,std::vector<SequenceId> ids={},
+                    std::optional<Document::ColumnRange> scope={});
     bool step(const Document&,std::size_t budget=4096);
     const TranslationResult& result()const{return result_;}
 private:
     CodonMapBuilder builder_;CodonLookup lookup_;TranslationResult result_;
+    std::optional<Document::ColumnRange> scope_;
     std::vector<SequenceId> ids_;std::size_t row_=0,codon_=0;bool built_=false,complete_=false;
 };
 struct ProteinProfiles {

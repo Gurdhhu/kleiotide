@@ -103,8 +103,12 @@ public:
     void set_document(Document* document);
     bool has_traces() const;
     void follow_selection(const std::vector<SequenceId>& ids,std::optional<std::size_t> column);
+    void preview_name(SequenceId id,std::size_t column);
     void follow_viewport(std::size_t begin,std::size_t end);
     void choose_sequence(SequenceId id);
+    std::size_t column_offset() const { return span_?span_->start:0; }
+    const std::optional<TraceSpan>& active_span() const { return span_; }
+    void set_alignment_selection(std::size_t start,std::size_t width,bool blue);
     void set_residue_palette(ResiduePalette palette,const CustomResidueColors& colors=default_residue_colors());
     TraceCanvas* canvas() const {return canvas_;}
     std::function<void(SequenceId,std::size_t)> cell_requested;
@@ -112,6 +116,7 @@ public:
 private:
     const Sequence* current_row() const;
     void update_row();
+    void display_at(SequenceId id,std::size_t column);
     void update_position(std::size_t column);
     Document* document_=nullptr;
     QComboBox* choices_=nullptr;
@@ -119,5 +124,7 @@ private:
     TraceCanvas* canvas_=nullptr;
     QHash<quint64,int> traceChoices_;
     std::uint64_t state_=0;
+    std::optional<TraceSpan> span_;
+    std::optional<Sequence> displayed_;
 };
 }

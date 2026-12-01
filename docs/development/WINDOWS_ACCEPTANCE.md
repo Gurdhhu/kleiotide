@@ -2,6 +2,24 @@
 
 This record summarizes reported native testing; it is distinct from automated fixture results. Tests not expressly reported remain unestablished.
 
+## 0.31.1 RC 1 testing
+
+Native Windows acceptance is pending. See [the focused checklist](TESTING.md#0311-focused-acceptance).
+
+## 0.31.0 RC 1 testing
+
+The tester reported all 54 automatic tests passed on the Windows laptop. The feedback covered concatenation, partition labels and scope, edits at partition boundaries, MAFFT results, motif search and chromatogram navigation.
+
+## 0.30.5 to 0.30.1 RC 1 testing
+
+| Version | Windows automatic tests | Reported native results |
+|---|---:|---|
+| 0.30.5 | 52/52 | Toolbar, recent files, BLAST browser handoff and window controls, no-update and network-error handling, and Windows replacement/settings choices passed. Live upgrades were still pending. |
+| 0.30.4 | 52/52 | Fresh-install defaults, upgrade choices and MAFFT reinstall after cleanup passed. A leftover directory containing a file was preserved and reported as a conflict. |
+| 0.30.3 | 52/52 | First-run settings, overview indicators, installer upgrade and associations passed. MAFFT reinstall failed after uninstall left an empty temporary directory. |
+| 0.30.2 | 52/52 | Optional tool installation on Windows x64, save/export paths, overview indicators and protection of hand-edited calls passed. |
+| 0.30.1 | 51/51 | The revised double-peak ratios, defaults, tooltips and review text passed. |
+
 ## 0.30.0 RC 1 testing
 
 The Windows x64 laptop passed all 51 automatic tests. The tester confirmed
@@ -96,4 +114,4 @@ The principal testing laptop runs Windows 11 x64 with an AMD Ryzen 7 6800H and 3
 
 On an ARM64 Windows 11 Snapdragon laptop, x64-emulated installation/basic editing was reported for 0.26.11 test 2. MAFFT 7.526 with explicit Threads=1 worked; Automatic/core-detection previously failed. Current ARM MAFFT Automatic/fallback, broader ARM workflows and changed-version acceptance remain outstanding. See [ARM64_COMPATIBILITY.md](ARM64_COMPATIBILITY.md).
 
-Clean-machine HTTPS/TLS and current clean-machine install/uninstall require their own results. The 0.30.1 Windows laptop passed all 51 tests and the focused double-peak checks. The tester reported all 52 tests and the 0.30.2 RC1 installer checks passed on Windows x64. On Windows x64, 0.30.3 RC1 passed all 52 tests and the reported fresh installation, upgrade, uninstall and workflow checks. The tester also verified the Locate controls and workflows on Debian. A native Windows uninstall/reinstall exposed an empty MAFFT `tmp` directory left behind. Retest that cycle with 0.30.4.
+Record any new clean-machine HTTPS/TLS and install/uninstall results with the tested RC.

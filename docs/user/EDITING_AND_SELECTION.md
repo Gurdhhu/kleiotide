@@ -18,4 +18,4 @@ Sequence → Select offers groups, representatives, molecule types, traces, all/
 
 ## Motif navigation
 
-Find motif, Find next motif and Find previous motif remain together in their own Edit section. Motif search uses its existing scope and literal/regular-expression rules; these menu changes do not alter the search algorithm or shortcuts.
+Find motif, Find next motif and Find previous motif remain together in their own Edit section. In the motif bar, **Find** starts at the first match after you change the motif, search options or alignment. Press **Find** again to advance through the same matches. **Previous** steps back through them. Literal and regular-expression searches stay within each partition.

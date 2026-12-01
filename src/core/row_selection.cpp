@@ -63,10 +63,10 @@ struct Query {
         for(auto& c:rc)c=rna&&c=='A'?'U':trace_complement(c);
         if(rc!=forward.text)reverse.emplace(std::move(rc),opts.compatibleIupac);
     }
-    void scan(const Sequence& row,const std::function<bool(MotifMatch)>& visit,const std::function<bool()>& cancelled={},std::size_t firstColumn=0)const{
+    void scan(const Sequence& row,const std::function<bool(MotifMatch)>& visit,const std::function<bool()>& cancelled={},std::size_t firstColumn=0,std::size_t lastColumn=std::string::npos)const{
         if(row.kind!=RowKind::Nucleotide)return;
         Pattern::State f,r;std::vector<std::size_t> columns(forward.text.size());std::size_t ordinal=0;
-        for(std::size_t column=firstColumn;column<row.symbols.size();++column){
+        for(std::size_t column=firstColumn;column<std::min(lastColumn,row.symbols.size());++column){
             if((column&4095)==0&&cancelled&&cancelled())throw std::runtime_error("Motif search cancelled.");
             const auto c=upper(row.symbols.text()[column]);if(options.ignoreGaps&&is_gap(c))continue;
             columns[ordinal%columns.size()]=column;
@@ -75,6 +75,19 @@ struct Query {
             ++ordinal;
             if(positive||negative){const auto start=columns[(ordinal-columns.size())%columns.size()];
                 if(!visit({start,column-start+1,!positive&&negative,positive&&negative}))return;}
+        }
+    }
+    void scan(const Document& document,const Sequence& row,const std::function<bool(MotifMatch)>& visit,
+              const std::function<bool()>& cancelled={},std::size_t firstColumn=0) const {
+        if (document.partitions().empty()) { scan(row,visit,cancelled,firstColumn);return; }
+        std::size_t start=0;
+        bool proceed=true;
+        for (const auto& part : document.partitions()) {
+            const auto end=start+part.width;
+            scan(row,[&](auto match){proceed=visit(match);return proceed;},
+                 cancelled,std::max(start,firstColumn),end);
+            if (!proceed) return;
+            start=end;
         }
     }
     std::optional<MotifMatch> find(const Sequence& row)const{
@@ -90,12 +103,14 @@ void scan_motifs(const Document& document,std::string_view text,MotifOptions opt
     for(const auto& row:document.rows()){
         if(cancelled&&cancelled())throw std::runtime_error("Motif search cancelled.");
         if(scope&&!included.contains(row.id))continue;
-        query.scan(row,[&](auto match){visit({row.id,match});return true;},cancelled);
+        query.scan(document,row,[&](auto match){visit({row.id,match});return true;},cancelled);
     }
 }
 std::vector<SequenceId> select_motif(const Document& document,std::string_view text,MotifOptions options){
     Query query(text,options);std::vector<SequenceId> result;
-    for(const auto& row:document.rows())if(query.find(row))result.push_back(row.id);
+    for (const auto& row : document.rows()) query.scan(document,row,[&](auto) {
+        result.push_back(row.id);return false;
+    });
     return result;
 }
 MotifNavigation navigate_motif(const Document& document,std::string_view text,MotifOptions options,
@@ -115,7 +130,7 @@ MotifNavigation navigate_motif(const Document& document,std::string_view text,Mo
             const auto firstColumn=bounded&&anchor&&index==*anchor&&!backwards?
                 (after->start<row.symbols.size()?after->start+1:row.symbols.size()):0;
             std::optional<MotifHit> hit;
-            query.scan(row,[&](auto match){
+            query.scan(document,row,[&](auto match){
                 if(bounded&&anchor&&index==*anchor){
                     if(backwards&&match.start>=after->start)return false;
                     if(!backwards&&match.start<=after->start)return true;
@@ -134,7 +149,15 @@ std::vector<SequenceId> select_duplicate_sequences(const Document& document,bool
     std::unordered_map<std::string,std::vector<SequenceId>> groups;
     for(const auto& row:document.rows()){
         std::string key(1,static_cast<char>(row.kind));key+=static_cast<char>(row.representation);key.reserve(row.symbols.size()+2);
-        for(auto c:row.symbols.text())if(!ignoreGaps||!is_gap(c))key+=upper(c);
+        const auto add=[&](std::string_view text) { for (auto c : text) if (!ignoreGaps||!is_gap(c)) key+=upper(c); };
+        if (document.partitions().empty()) add(row.symbols.text());
+        else {
+            std::size_t start=0;
+            for (const auto& part : document.partitions()) {
+                add(std::string_view(row.symbols.text()).substr(start,part.width));
+                key.push_back('\0');start+=part.width;
+            }
+        }
         groups[std::move(key)].push_back(row.id);
     }
     std::unordered_set<SequenceId> matches;

@@ -83,7 +83,10 @@ try {
     $archivedSources = @{}
     foreach ($entry in $archive.Entries) {
         if (!$entry.Name) { continue }
-        if (!$entry.FullName.StartsWith($prefix) -or $entry.FullName.Contains('../')) { throw 'Choose the complete source ZIP for this version.' }
+        if (!$entry.FullName.StartsWith($prefix)) {
+            throw "The Kleiotide source ZIP must contain files under '$prefix'. Found '$($entry.FullName)'. Use the installer source ZIP produced by tools/package_source.py."
+        }
+        if ($entry.FullName.Contains('../')) { throw 'Unsafe path in the Kleiotide source ZIP.' }
         $relative = $entry.FullName.Substring($prefix.Length)
         $local = Join-Path $sourceDir $relative
         $stream = $entry.Open()

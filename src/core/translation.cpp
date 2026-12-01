@@ -58,8 +58,30 @@ std::uint32_t amino_acid_color(char a){
     }
 }
 const TranslationRow* TranslationResult::row(SequenceId id)const{for(const auto& r:rows)if(r.id==id)return &r;return nullptr;}
-TranslationScan::TranslationScan(const Document& d,TranslationSettings s,std::vector<SequenceId> ids):builder_(d.columns(),s),lookup_(selected_genetic_code(s)){result_.content=d.content_id();result_.settings=std::move(s);if(ids.empty()){for(const auto& r:d.rows())if(r.kind==RowKind::Nucleotide)ids_.push_back(r.id);}else{std::set<SequenceId> unique;for(auto id:ids)if(d.sequence(id).kind==RowKind::Nucleotide&&unique.insert(id).second)ids_.push_back(id);}}
-bool TranslationScan::step(const Document& d,std::size_t budget){if(d.content_id()!=result_.content)throw std::runtime_error("Alignment changed during translation.");if(complete_)return true;if(!built_){if(!builder_.step(budget))return false;result_.map=builder_.result();result_.profiles.resize(result_.map.codons.size());for(auto id:ids_)result_.rows.push_back({id,{}});built_=true;}while(budget&&row_<ids_.size()){auto& out=result_.rows[row_];const auto& text=d.sequence(ids_[row_]).symbols.text();if(codon_==result_.map.codons.size()){++row_;codon_=0;continue;}const auto& span=result_.map.codons[codon_];auto at=[&](unsigned i){return i>=span.cells?'N':span.columns[i]<text.size()?text[span.columns[i]]:'~';};bool gaps=true;for(unsigned i=0;i<span.cells;++i)gaps&=is_gap(at(i));auto call=gaps?CodonCall{'~',CodonGap}:lookup_.translate(at(0),at(1),at(2));out.calls.push_back(call);result_.profiles[codon_].add(call.amino);result_.stops+=(call.flags&DefiniteStop)!=0;result_.possible+=(call.flags&PossibleStop)!=0;result_.context+=(call.flags&ContextStop)!=0;result_.unknown+=(call.flags&UnknownAA)!=0;result_.partialGaps+=(call.flags&PartialGap)!=0;++codon_;--budget;}complete_=row_==ids_.size();return complete_;}
+TranslationScan::TranslationScan(const Document& d,TranslationSettings s,std::vector<SequenceId> ids,
+                                 std::optional<Document::ColumnRange> scope)
+    :builder_(scope?scope->width:d.columns(),s),lookup_(selected_genetic_code(s)),scope_(scope){
+    if (scope && (scope->start>d.columns() || scope->width>d.columns()-scope->start))
+        throw std::out_of_range("Translation selection exceeds the alignment.");
+    result_.content=d.content_id();
+    result_.settings=std::move(s);
+    if (ids.empty()) {
+        for (const auto& row:d.rows()) if (row.kind==RowKind::Nucleotide) ids_.push_back(row.id);
+    } else {
+        std::set<SequenceId> unique;
+        for (auto id:ids) if (d.sequence(id).kind==RowKind::Nucleotide && unique.insert(id).second) ids_.push_back(id);
+    }
+}
+bool TranslationScan::step(const Document& d,std::size_t budget){if(d.content_id()!=result_.content)throw std::runtime_error("Alignment changed during translation.");if(complete_)return true;if(!built_){if(!builder_.step(budget))return false;result_.map=builder_.result();
+        if (scope_) {
+            auto& map=result_.map;
+            for (auto& codon:map.codons)
+                for (unsigned i=0;i<codon.cells;++i) codon.columns[i]+=scope_->start;
+            map.at.insert(map.at.begin(),scope_->start,-1);map.at.resize(d.columns(),-1);
+            map.phases.insert(map.phases.begin(),scope_->start,0);map.phases.resize(d.columns());
+            map.partial.insert(map.partial.begin(),scope_->start,0);map.partial.resize(d.columns());
+        }
+        result_.profiles.resize(result_.map.codons.size());for(auto id:ids_)result_.rows.push_back({id,{}});built_=true;}while(budget&&row_<ids_.size()){auto& out=result_.rows[row_];const auto& text=d.sequence(ids_[row_]).symbols.text();if(codon_==result_.map.codons.size()){++row_;codon_=0;continue;}const auto& span=result_.map.codons[codon_];auto at=[&](unsigned i){return i>=span.cells?'N':span.columns[i]<text.size()?text[span.columns[i]]:'~';};bool gaps=true;for(unsigned i=0;i<span.cells;++i)gaps&=is_gap(at(i));auto call=gaps?CodonCall{'~',CodonGap}:lookup_.translate(at(0),at(1),at(2));out.calls.push_back(call);result_.profiles[codon_].add(call.amino);result_.stops+=(call.flags&DefiniteStop)!=0;result_.possible+=(call.flags&PossibleStop)!=0;result_.context+=(call.flags&ContextStop)!=0;result_.unknown+=(call.flags&UnknownAA)!=0;result_.partialGaps+=(call.flags&PartialGap)!=0;++codon_;--budget;}complete_=row_==ids_.size();return complete_;}
 const ProteinSpan* protein_span(const Sequence& r,std::size_t c){if(!r.protein||r.protein->spans.empty())return nullptr;const auto& ss=r.protein->spans;auto i=std::upper_bound(ss.begin(),ss.end(),c,[](auto col,const auto& s){return col<s.first();});if(i==ss.begin())return nullptr;--i;return c<=i->last()?&*i:nullptr;}
 bool complete_protein_selection(const Sequence& r,std::size_t s,std::size_t n){if(!r.protein||r.protein->spans.empty())return true;for(auto c:{s,s+n})if(c&&protein_span(r,c-1)&&protein_span(r,c-1)->last()>=c)return false;return true;}
 void validate_protein_layout(const Sequence& r){if(!r.protein){if(r.representation!=RowRepresentation::AlignedSymbols)throw std::invalid_argument("Missing protein layout.");return;}if(r.kind!=RowKind::Protein||r.trace)throw std::invalid_argument("Protein metadata requires a protein sequence without a trace.");validate_translation_settings(r.protein->settings);if(r.protein->spans.empty()){if(r.representation==RowRepresentation::CodonSpans&&!std::all_of(r.symbols.text().begin(),r.symbols.text().end(),is_gap))throw std::invalid_argument("Missing protein tokens.");return;}if(r.representation!=RowRepresentation::CodonSpans)throw std::invalid_argument("Missing codon span representation.");std::size_t end=0;for(const auto& span:r.protein->spans){if(span.cells<1||span.cells>3||span.first()<end||span.last()>=r.symbols.size())throw std::invalid_argument("Invalid protein span.");for(unsigned j=1;j<span.cells;++j)if(span.columns[j]<=span.columns[j-1])throw std::invalid_argument("Invalid protein span order.");if(!is_gap(r.symbols.text()[span.first()])&&span.cells!=3)throw std::invalid_argument("Codon-spaced amino acids require three mapped coding cells.");end=span.last()+1;}std::size_t next=0;for(std::size_t c=0;c<r.symbols.size();++c){if(next<r.protein->spans.size()&&c==r.protein->spans[next].first()){++next;continue;}if(!is_gap(r.symbols.text()[c]))throw std::invalid_argument("Amino acids must be stored at protein span anchors.");}}

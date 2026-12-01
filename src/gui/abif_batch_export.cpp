@@ -109,5 +109,5 @@ AbifBatchResult write_abif_batch(const Document& source,const std::vector<AbifBa
     }return result;
 }
 void export_abif_batch_dialog(std::shared_ptr<const Document> source,std::vector<SequenceId> selected,QWidget* parent){BatchDialog dialog(std::move(source),std::move(selected),parent);dialog.exec();}
-void MainWindow::export_traces(){if(busy_)return;const auto selected=view_->selected_ids();set_busy(true,"Exporting edited traces…");export_abif_batch_dialog(document_,selected,this);set_busy(false);}
+void MainWindow::export_traces(){if(busy_)return;const auto source=trace_export_scope("Choose trace export partitions",true);if(!source)return;const auto selected=source==document_?view_->selected_ids():std::vector<SequenceId>{};set_busy(true,"Exporting edited traces…");export_abif_batch_dialog(source,selected,this);set_busy(false);}
 }

@@ -1,8 +1,15 @@
 # Native session format (.kleio)
 
-Kleiotide 0.30.2 reads **formats 1–7**. It writes format 7 when a trace needs explicit base-edit history and otherwise writes format 6. Format 6 stores manual trace positions and requires Kleiotide 0.29.8 or later. Loading older formats preserves their recorded mappings and migrates missing metadata; it does not automatically relink traces. Undo/Redo history is not serialized: reopening creates a new editing baseline.
+Kleiotide 0.31.1 reads **formats 1–8**. It writes format 8 for partitions or independent trace spans, format 7 when a whole-row trace needs explicit base-edit history, and format 6 otherwise. Format 6 stores manual trace positions and requires Kleiotide 0.29.8 or later. Loading older formats preserves their recorded mappings and migrates missing metadata; it does not automatically relink traces. Undo/Redo history is not serialized: reopening creates a new editing baseline.
 
 Sessions embed names, typed rows, aligned symbols, stable IDs/order, groups, translation metadata, analyzed chromatogram channels, original calls/positions/quality and current sequence-to-trace mappings. Original AB1 paths are provenance labels: the files are not required on reopening. Raw instrument channels and unrelated vendor tags are not embedded. Source AB1 files are never modified.
+
+
+## Format 8
+
+Format 8 uses the format-7 layout with two extensions. After each row's protein record, a u64 count introduces trace spans. Each span contains a u64 start column, u64 width and one-based reference to the original trace table. The remaining fields follow the format-7 per-row trace mapping, from strand through edit history. Each entry is indexed within its own aligned span. A u64 mark count follows the spans. Each mark stores a u64 start and exclusive end.
+
+After all rows and before the checksum, a u64 partition count introduces the ordered partition list. Each partition stores a u64 stable ID, name T, u64 width and a translation settings record. Partition starts are derived from preceding widths. A zero partition count represents a session with independent trace spans and no partition boundaries. Partitioned rows are padded to the combined partition width. Trace evidence shared across spans is stored once using the existing original trace table.
 
 ## Primitive encoding
 

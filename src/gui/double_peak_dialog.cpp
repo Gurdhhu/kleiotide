@@ -482,11 +482,11 @@ private:
 void MainWindow::call_double_peaks() {
     if (busy_ || !traces_->has_traces()) return;
     const auto selected = view_->selected_ids();
-    set_busy(true, "Reviewing double peaks…");
-    DoublePeakDialog dialog(document_, selected, view_->residue_palette(),
-                            view_->custom_residue_colors(), this);
-    dialog.exec();
-    if (dialog.changed) view_->refresh();
-    set_busy(false);
+    const bool changed=apply_trace_processing("Choose double-peak partitions",selected,[&](auto source,const auto& scope) {
+        DoublePeakDialog dialog(source,scope,view_->residue_palette(),view_->custom_residue_colors(),this);
+        dialog.exec();
+        return dialog.changed;
+    });
+    if (changed) { view_->refresh();update_state(); }
 }
 }

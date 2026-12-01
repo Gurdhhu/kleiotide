@@ -32,11 +32,12 @@ public:
     const std::optional<Fragment>& fragment() const { return fragment_; }
     void select_fragment(Fragment fragment);
     void extend_fragment(bool toEnd);
-    void clear_residue_selection(){caretId_.reset();clear_fragment();viewport()->update();}
+    void clear_residue_selection(){nameSelectionFocus_=false;caretId_.reset();clear_fragment();viewport()->update();}
     void reveal_first_selected();
     bool has_base_selection() const;
     void highlight_selected_bases(bool highlight);
-    void mark_low_quality(unsigned threshold,const std::optional<std::unordered_set<SequenceId>>& rows);
+    void mark_low_quality(unsigned threshold,const std::optional<std::unordered_set<SequenceId>>& rows,
+                          const std::vector<PartitionId>& partitions={});
     void set_base_highlight_color(const QColor& color){baseHighlightColor_=color;viewport()->update();}
     void clear_base_highlights();
     bool base_highlighted(const Sequence& row, std::size_t column) const;
@@ -105,6 +106,8 @@ public:
     void invert_selection();
     void select_ids(const std::vector<SequenceId>& ids);
     std::function<void()> changed;
+    bool name_selection_focus() const { return nameSelectionFocus_; }
+    std::optional<std::size_t> last_residue_column() const { return lastResidueColumn_; }
     std::function<void()> selection_changed;
     std::function<void()> paste_requested;
     std::function<void()> copy_rows_requested,cut_rows_requested;
@@ -176,10 +179,14 @@ private:
     void notify_edit();
     void remember_fragment();
     void sync_fragment_caret();
+    bool nameSelectionFocus_=false;
+    std::optional<std::size_t> lastResidueColumn_;
     bool blue_fragment() const;
     std::pair<QRegion,QRegion> selection_paint_regions() const;
     bool write_residues(std::string_view text);
     void delete_residues(bool backspace);
+    bool fragment_crosses_partitions() const;
+    bool allow_fragment_edit();
     std::map<std::uint64_t, Fragment> fragmentHistory_;
     QTimer* dragScroll_ = nullptr;
     QPoint dragPoint_;
@@ -195,6 +202,7 @@ private:
     std::vector<SequenceId> rowDragIds_;
     bool draggingRows_ = false;
     std::size_t rowDropIndex_ = 0;
+    int partitionLabelHeight_=0;
     int nameWidth_ = 230, cellWidth_ = 12, rowHeight_ = 22, rulerHeight_ = 22;
     bool resizingNames_ = false;
     int nameResizeOffset_ = 0;

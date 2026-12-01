@@ -1,6 +1,6 @@
 # Documentation
 
-These guides describe Kleiotide 0.29.5. Current manuals are organized by topic rather than by the release in which a feature was introduced.
+These guides cover the current Kleiotide release.
 
 ## User guides
 
@@ -11,6 +11,7 @@ These guides describe Kleiotide 0.29.5. Current manuals are organized by topic r
 - [NCBI nucleotide BLAST](user/NCBI_BLAST.md)
 - [Local BLAST databases and searches](user/LOCAL_BLAST.md)
 - [MAFFT alignment](user/MAFFT.md)
+- [Concatenation and partitions](user/PARTITIONS.md)
 - [Translation](user/TRANSLATION.md)
 - [Sequence merging](user/MERGING.md)
 - [Identity grouping and representatives](user/IDENTITY_GROUPS.md)

@@ -2,7 +2,7 @@
 
 ## Automatic suite
 
-Enable BUILD_TESTING and KLEIOTIDE_BUILD_RELEASE_CHECKS, build Release and run the release-check target. The current suite has 52 tests (21 core, ten Qt unit, 21 GUI workflows). It saves release-tests-Release.log and release-tests-Release.xml in the build directory. From Qt Creator, select release-check as the build target and build it; the Run button launches an executable and does not run CTest.
+Enable BUILD_TESTING and KLEIOTIDE_BUILD_RELEASE_CHECKS, build Release and run the release-check target. The current suite has 54 tests (22 core, ten Qt unit, 22 GUI workflows). It saves release-tests-Release.log and release-tests-Release.xml in the build directory. From Qt Creator, select release-check as the build target and build it; the Run button launches an executable and does not run CTest.
 
 ```sh
 cmake --build build --config Release --target release-check --parallel 2
@@ -10,6 +10,24 @@ ctest --test-dir build -C Release --output-on-failure
 ```
 
 On Windows the script tools/windows/validate.ps1 can configure/build/test with a specified QtRoot. GUI tests use disposable data and loopback HTTP, never NCBI. Optional installed BLAST+ validation sets KLEIOTIDE_TEST_REAL_BLAST=1 before running kleiotide_local_blast_check. Use isolated test preferences and synthetic/public inputs for external-tool tests.
+
+## 0.31.1 focused acceptance
+
+1. Open Concatenate alignments and drag in FASTA files in separate batches. Check the drop highlight and that the sample table updates each time. Add a partitioned .kleio file, then rename and reorder its individual partitions. Cancel Clear all once, then confirm it with disposable inputs.
+2. Try exact names, fields separated by whitespace, underscores or a custom separator, and a mapping table. Verify each mode shows its own controls. Create a duplicate match key and a block with no samples sharing known data. Compare the red error with the amber warning. Expand the sample-count table, enable the minimum partition filter, and compare the filtered counts and percentage of missing cells with a small known example.
+3. Scroll across partition boundaries. Check that the leftmost visible name stays above the ruler, subsequent names start at their boundaries, and the overview labels match. Select across a boundary and attempt to drag, lock/unlock gaps, delete, type, and fill with gaps or Ns. The warning should leave the selection, sequence data and history intact. Repeat an ordinary edit inside one partition.
+4. In Manage partitions, test moving, double-click renaming, splitting and cancelling a deletion after checking the listed names. Clear selected samples in one partition and verify that only their data and trace links in that block are cleared. Use Delete empty sequences on nucleotide and protein rows, including protein N and a mask. Verify Undo.
+5. Link AB1 to two partitions and check that every dialog names its partition. In an unpartitioned session, click a name to preview its trace, then click a residue on another traced or untraced row. Check that the chromatogram follows the residue immediately, including when clicking the previously selected cell again.
+6. Start Align selected sequences in a partitioned alignment. The partition picker should open before MAFFT settings. Select a subset of partitions and confirm the result contains only the chosen blocks and selected rows, with the source window unchanged. Repeat the whole-alignment and selected-column workflows, and check that their source and unchecked blocks are preserved.
+7. In Export partitions, switch between format and molecule choices. Only RAxML-NG shows a model field for the selected molecule. In the motif bar, use Find repeatedly to advance through cached hits. Edit the motif, the alignment or a search option, then check that Find starts at the first match.
+8. [Build the Windows installer](WINDOWS_INSTALLER.md) from the inner source ZIP. Run the release-check target with the MSVC kit. On Debian 13, [install the test package](DEBIAN_PACKAGE.md#install-and-test) and check desktop launching and Open With.
+
+## 0.31.0 focused acceptance
+
+1. Concatenate loci with exact names, a field within names or a mapping table. Check padding, sample coverage, order, partition names and scheme coordinates. Export the paired FASTA and verify that the scheme references the same columns.
+2. Edit, split, reorder, merge and clear partitions. Check that groups, residue marks and trace spans follow their cells, including after Undo/Redo and reopening a format-8 session. Open an older .kleio session for compatibility.
+3. Preview trace evidence for adjacent loci. Use the partition scope for MAFFT, BLAST, distances and trace tools, and verify that motif searching and translation follow the partition boundaries.
+4. Run release-check in the Windows x64 build. The 0.31.0 RC1 tester reported all 54 automatic tests passed. See the [Windows record](WINDOWS_ACCEPTANCE.md) for reported native results.
 
 ## 0.30.5 focused acceptance
 

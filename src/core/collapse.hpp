@@ -12,6 +12,7 @@ struct CollapsePlan {
 };
 enum class CollapseNaming { Concatenate, CountSuffix };
 bool identical_ignoring_gaps(const Sequence&,const Sequence&,CollapseCancel={});
+bool identical_ignoring_gaps(const Document&,const Sequence&,const Sequence&,CollapseCancel={});
 // All rows, or an explicit selected-name snapshot. Hash collisions are checked by exact comparison.
 CollapsePlan plan_identical_collapse(const Document&,bool selectedOnly=false,
     const std::vector<SequenceId>& selected={},bool includeMasks=false,CollapseCancel={},CollapseProgress={});

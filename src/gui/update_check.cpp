@@ -43,7 +43,8 @@ UpdatePlatform platform() {
     if (QSysInfo::buildCpuArchitecture() != "x86_64") return UpdatePlatform::Other;
 #ifdef Q_OS_WIN
     return UpdatePlatform::WindowsX64;
-#elif defined(Q_OS_LINUX)
+#else
+#ifdef Q_OS_LINUX
     QFile release("/etc/os-release");
     if (release.open(QIODevice::ReadOnly)) {
         const auto lines = release.readAll().replace('"',"").split('\n');
@@ -52,6 +53,7 @@ UpdatePlatform platform() {
     }
 #endif
     return UpdatePlatform::Other;
+#endif
 }
 
 bool trusted_download(const QUrl& url, const QUrl& initial) {

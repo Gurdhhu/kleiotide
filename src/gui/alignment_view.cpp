@@ -8,6 +8,7 @@
 #include <QKeyEvent>
 #include <QMenu>
 #include <QMouseEvent>
+#include <QMessageBox>
 #include <QPainter>
 #include <QPaintEvent>
 #include <QScrollBar>
@@ -72,6 +73,7 @@ void AlignmentView::set_document(Document* document) {
     fragmentHistory_.clear();
     clear_render_cache();
     clear_fragment(false);
+    nameSelectionFocus_=false;lastResidueColumn_.reset();
     selected_.clear(); caretId_.reset(); caretColumn_ = 0; selectionAnchor_ = 0;
     horizontalScrollBar()->setValue(0); verticalScrollBar()->setValue(0);
     refresh();
@@ -84,6 +86,7 @@ int AlignmentView::visible_columns() const {
 }
 void AlignmentView::refresh() {
     if (!document_) return;
+    if (document_->partitions().empty()==(partitionLabelHeight_!=0)) update_metrics();
     if(searchRevision_!=document_->state_id()){searchMatch_.reset();searchResults_.reset();}
     if (selectionState_ != document_->state_id()) {
         if (auto it = fragmentHistory_.find(document_->state_id()); it != fragmentHistory_.end()) {
@@ -159,7 +162,9 @@ void AlignmentView::update_metrics() {
     }
     rowHeight_ = std::max(12, metrics.height() + 4);
     auto rulerFont=font();rulerFont.setPointSize(std::max(6,font().pointSize()-2));
-    rulerHeight_=std::max(rowHeight_,QFontMetrics(rulerFont,viewport()).height()+11)+(codonRuler_?16:0);
+    const auto fontHeight=QFontMetrics(rulerFont,viewport()).height();
+    partitionLabelHeight_=document_&&!document_->partitions().empty()?2*(fontHeight+3):0;
+    rulerHeight_=partitionLabelHeight_+std::max(rowHeight_,fontHeight+11)+(codonRuler_?16:0);
 }
 void AlignmentView::changeEvent(QEvent* event) {
     QAbstractScrollArea::changeEvent(event);
@@ -331,6 +336,7 @@ void AlignmentView::paintEvent(QPaintEvent* event) {
     const auto lastRow = std::min(document_->rows().size(), firstRow + static_cast<std::size_t>(bottomRow));
     const auto columnEnd = firstCol + static_cast<std::size_t>(visible_columns() + 1);
     const bool visibleFragment=fragment_&&fragment_->start<columnEnd&&fragment_->start+fragment_->width>firstCol;
+    const bool blockedDrag=draggingBlock_&&fragment_crosses_partitions();
     const bool blueSelection=visibleFragment&&blue_fragment();
     const QColor selectionColor=blueSelection?QColor(225,235,251):QColor(250,235,191);
     p.setPen(QColor(90, 95, 105));
@@ -355,11 +361,11 @@ void AlignmentView::paintEvent(QPaintEvent* event) {
         const int length = (c+1)%10 == 0 ? 8 : (c+1)%5 == 0 ? 5 : 3;
         const int base=rulerHeight_-(codonRuler_?16:0);
         p.drawLine(center,base-length,center,base-1);
-        if(codonRuler_&&c<document_->columns()){const auto phase=coding_phase(document_->translation_settings(),c);p.setPen(QColor(65,70,85));p.drawText(QRect(center-cellWidth_/2,base,cellWidth_,16),Qt::AlignCenter,phase?QString::number(phase):QString("·"));p.setPen(QColor(35,40,50));}
+        if(codonRuler_&&c<document_->columns()){const auto phase=translation_&&translation_->content==document_->content_id()&&c<translation_->map.phases.size()?translation_->map.phases[c]:document_->partitions().empty()?coding_phase(document_->translation_settings(),c):0;p.setPen(QColor(65,70,85));p.drawText(QRect(center-cellWidth_/2,base,cellWidth_,16),Qt::AlignCenter,phase?QString::number(phase):QString("·"));p.setPen(QColor(35,40,50));}
         if ((c+1)%10 == 0) {
             const auto label = QString::number(static_cast<qulonglong>(c+1));
             const int width = QFontMetrics(rulerFont).horizontalAdvance(label) + 4;
-            p.drawText(QRect(center-width/2,1,width,rulerHeight_-10-(codonRuler_?16:0)), Qt::AlignCenter, label);
+            p.drawText(QRect(center-width/2,partitionLabelHeight_+1,width,rulerHeight_-partitionLabelHeight_-10-(codonRuler_?16:0)), Qt::AlignCenter, label);
         }
     }
     p.restore(); p.setFont(font());
@@ -372,13 +378,13 @@ void AlignmentView::paintEvent(QPaintEvent* event) {
         if (namesDirty.intersects(QRect(0, y, nameWidth_, rowHeight_))) {
             auto name = names_.constFind(row.id);
             if (name == names_.cend())
-                name = names_.insert(row.id, QFontMetrics(font(), viewport()).elidedText(utf8(row.name), Qt::ElideRight, nameWidth_ - (row.trace?58:38)));
-            p.drawText(QRect(16, y, nameWidth_ - (row.trace?58:38), rowHeight_), Qt::AlignVCenter, *name);
+                name = names_.insert(row.id, QFontMetrics(font(), viewport()).elidedText(utf8(row.name), Qt::ElideRight, nameWidth_ - ((row.trace||!row.traceSpans.empty())?58:38)));
+            p.drawText(QRect(16, y, nameWidth_ - ((row.trace||!row.traceSpans.empty())?58:38), rowHeight_), Qt::AlignVCenter, *name);
             p.save();auto badgeFont=font();badgeFont.setPixelSize(std::clamp(rowHeight_-8,8,12));p.setFont(badgeFont);
             const QRect badge(nameWidth_-20,y+3,16,std::max(6,rowHeight_-6));
             p.setBrush(QColor(233,237,243));p.setPen(QColor(185,193,204));p.drawRoundedRect(badge.adjusted(0,0,-1,-1),2,2);
             p.setPen(QColor(65,70,75));p.drawText(badge,Qt::AlignCenter,row.kind==RowKind::Protein?"P":row.kind==RowKind::Mask?"M":"N");p.restore();
-            if(row.trace){const int x=nameWidth_-42,mid=y+rowHeight_/2;const QPen old=p.pen();p.setPen(QPen(QColor(38,93,151),1.3));
+            if(row.trace||!row.traceSpans.empty()){const int x=nameWidth_-42,mid=y+rowHeight_/2;const QPen old=p.pen();p.setPen(QPen(QColor(38,93,151),1.3));
                 const QPolygon wave({QPoint(x,mid+3),QPoint(x+3,mid+3),QPoint(x+6,mid-4),QPoint(x+9,mid+3),QPoint(x+12,mid-2),QPoint(x+15,mid+3)});p.drawPolyline(wave);p.setPen(old);}
 
         }
@@ -387,7 +393,7 @@ void AlignmentView::paintEvent(QPaintEvent* event) {
         auto fragment_rect = [&](std::int64_t offset) {
             if (!fragment_ || !fragmentRows.contains(row.id))
                 return QRect{};
-            const auto begin = static_cast<std::int64_t>(fragment_->start) + offset;
+            const auto begin = static_cast<std::int64_t>(fragment_->start) + (blockedDrag?0:offset);
             const auto finish = begin + static_cast<std::int64_t>(fragment_->width);
             const auto a = std::max(begin, static_cast<std::int64_t>(firstCol));
             const auto b = std::min(finish, static_cast<std::int64_t>(columnEnd));
@@ -529,11 +535,45 @@ void AlignmentView::paintEvent(QPaintEvent* event) {
                     if(end<=columnEnd)p.drawLine(right,y+2,right,y+rowHeight_-3);}
             }
         }
-        if (draggingBlock_ && dragOffset_) {
+        if (draggingBlock_ && !blockedDrag && dragOffset_) {
             const auto preview = fragment_rect(dragOffset_);
             if(residueDisplay_==ResidueDisplay::Backgrounds&&!preview.isEmpty()){p.setPen(QPen(Qt::white,4));p.drawRect(preview.adjusted(0,0,-1,-1));}
             p.setPen(QPen(QColor(35, 95, 190), 2, Qt::DashLine));
             if (!preview.isEmpty()) p.drawRect(preview.adjusted(0, 0, -1, -1));
+        }
+        p.restore();
+    }
+    if (partitionLabelHeight_) {
+        p.save();
+        p.setClipRect(nameWidth_,0,viewport()->width()-nameWidth_,viewport()->height());
+        p.setFont(rulerFont);
+        const QFontMetrics metrics(rulerFont,viewport());
+        const int labelRow=partitionLabelHeight_/2;
+        int fixedLabelEnd=nameWidth_;
+        std::size_t start=0;
+        for (const auto& part : document_->partitions()) {
+            const auto end=start+part.width;
+            if (end>firstCol && start<columnEnd) {
+                const auto left=std::max(firstCol,start);
+                const int x=nameWidth_+static_cast<int>(left-firstCol)*cellWidth_;
+                if (start && start>=firstCol) {
+                    p.setPen(QPen(Qt::white,4));p.drawLine(x,partitionLabelHeight_,x,viewport()->height());
+                    p.setPen(QPen(QColor(29,78,108),2));p.drawLine(x,partitionLabelHeight_,x,viewport()->height());
+                }
+                const bool pinned=left==firstCol;
+                const int right=pinned ? std::min(viewport()->width(),x+320) :
+                    std::min(viewport()->width(),x+static_cast<int>(std::min(end,columnEnd)-left)*cellWidth_);
+                const auto title=metrics.elidedText(utf8(part.name),Qt::ElideRight,std::max(0,right-x-9));
+                if (!title.isEmpty()) {
+                    // Give nearby boundaries a second lane when their labels would cover the pinned name.
+                    const int y=!pinned&&x<fixedLabelEnd?labelRow+1:1;
+                    const QRect pill(x+3,y,metrics.horizontalAdvance(title)+5,labelRow-2);
+                    p.fillRect(pill,QColor(219,233,242));
+                    p.setPen(QColor(29,78,108));p.drawText(pill.adjusted(3,0,0,0),Qt::AlignVCenter,title);
+                    if (pinned) fixedLabelEnd=pill.right()+1;
+                }
+            }
+            start=end;
         }
         p.restore();
     }
@@ -583,7 +623,13 @@ void AlignmentView::select_fragment(Fragment fragment) {
     if (!document_ || fragment.ids.empty() || !fragment.width || fragment.start >= document_->columns() ||
         fragment.width > document_->columns() - fragment.start) { clear_fragment(); return; }
     for (auto id : fragment.ids) if(!liveIds_.contains(id))throw std::out_of_range("Unknown sequence ID.");
-        if(fragment_&&*fragment_==fragment)return;
+    const bool fromName=nameSelectionFocus_;
+    nameSelectionFocus_=false;
+    lastResidueColumn_=fragment.start;
+    if (fragment_&&*fragment_==fragment) {
+        if (fromName&&selection_changed) selection_changed();
+        return;
+    }
     const auto before=selection_paint_regions();const bool wasBlue=fragment_?blue_fragment():caretId_.has_value();
     fragment_ = std::move(fragment); insertionBoundary_=false; sync_fragment_caret();
     const auto after=selection_paint_regions();
@@ -626,8 +672,19 @@ void AlignmentView::remember_fragment() {
     if (document_ && fragment_) fragmentHistory_[document_->state_id()] = *fragment_;
     while (fragmentHistory_.size() > 128) fragmentHistory_.erase(fragmentHistory_.begin());
 }
+bool AlignmentView::fragment_crosses_partitions() const {
+    if (!document_ || document_->partitions().empty() || !fragment_ || !fragment_->width) return false;
+    return document_->partition_at(fragment_->start)!=
+        document_->partition_at(fragment_->start+fragment_->width-1);
+}
+bool AlignmentView::allow_fragment_edit() {
+    if (!fragment_crosses_partitions()) return true;
+    QMessageBox::warning(this,"Selection crosses partitions",
+        "This edit cannot span a partition boundary. Select cells in one partition and try again.");
+    return false;
+}
 void AlignmentView::slide_fragment(std::int64_t distance) {
-    if (!document_ || !fragment_ || mode_==Mode::View) return;
+    if (!document_ || !fragment_ || mode_==Mode::View || !distance || !allow_fragment_edit()) return;
     try {
         remember_fragment();
         if (distance == std::numeric_limits<std::int64_t>::max() || distance == -std::numeric_limits<std::int64_t>::max())
@@ -644,17 +701,17 @@ void AlignmentView::slide_fragment(std::int64_t distance) {
     } catch (const std::exception& e) { if (message) message(QString::fromUtf8(e.what())); }
 }
 void AlignmentView::lock_fragment(){
-    if(!document_||!fragment_||mode_==Mode::View)return;
+    if(!document_||!fragment_||mode_==Mode::View||!allow_fragment_edit())return;
     try{remember_fragment();document_->lock_fragment(fragment_->ids,fragment_->start,fragment_->width);remember_fragment();notify_edit();}
     catch(const std::exception& e){if(message)message(QString::fromUtf8(e.what()));}
 }
 void AlignmentView::unlock_fragment(){
-    if(!document_||!fragment_||mode_==Mode::View)return;
+    if(!document_||!fragment_||mode_==Mode::View||!allow_fragment_edit())return;
     try{remember_fragment();document_->unlock_fragment(fragment_->ids,fragment_->start,fragment_->width);remember_fragment();notify_edit();}
     catch(const std::exception& e){if(message)message(QString::fromUtf8(e.what()));}
 }
 void AlignmentView::fill_fragment(char symbol) {
-    if (!document_ || !fragment_) return;
+    if (!document_ || !fragment_ || !allow_fragment_edit()) return;
     try {
         remember_fragment(); document_->fill_fragment(fragment_->ids, fragment_->start, fragment_->width, symbol);
         remember_fragment(); notify_edit();
@@ -676,6 +733,7 @@ bool AlignmentView::paste_residues(const QString& text) {
 }
 bool AlignmentView::write_residues(std::string_view text) {
     if (!document_ || (mode_ != Mode::Insert && mode_ != Mode::Rewrite) || !caretId_ || text.empty()) return false;
+    if (!allow_fragment_edit()) return true;
     if (fragment_ && (fragment_->ids.size()!=1 || (mode_==Mode::Insert && !insertable_selection()))) return false;
     const auto kind=document_->sequence(*caretId_).kind;
     for (char c : text) {
@@ -700,6 +758,7 @@ bool AlignmentView::write_residues(std::string_view text) {
 void AlignmentView::delete_residues(bool backspace) {
     if (!document_ || (mode_!=Mode::Insert && mode_!=Mode::Rewrite)) return;
     if (fragment_) {
+        if (!allow_fragment_edit()) return;
         const auto selection = *fragment_;
         std::vector<Document::Replacement> edits;
         for (auto id : selection.ids) {
@@ -747,6 +806,7 @@ void AlignmentView::set_search_match(std::optional<Fragment> match){
     viewport()->update();
 }
 void AlignmentView::navigate_to_cell(SequenceId id,std::size_t column,bool insertionBoundary) {
+    nameSelectionFocus_=false;lastResidueColumn_=column;
     if(!document_)return;
     for(std::size_t index=0;index<document_->rows().size();++index)if(document_->rows()[index].id==id){
         if(column>document_->rows()[index].symbols.size())return;
@@ -769,7 +829,9 @@ void AlignmentView::update_fragment_drag(const QPoint& point) {
     const auto cell = cell_at(clamped); if (!cell) return;
     if (draggingBlock_) {
         auto offset = static_cast<std::int64_t>(cell->column) - static_cast<std::int64_t>(dragAnchor_->column);
-        if (fragment_) offset = document_->slide_distance(fragment_->ids, fragment_->start, fragment_->width, offset);
+        // Keep the offset for a blocked drag so mouse release can explain why it failed.
+        if (fragment_ && !fragment_crosses_partitions())
+            offset = document_->slide_distance(fragment_->ids, fragment_->start, fragment_->width, offset);
         if(offset==dragOffset_)return;
         dragOffset_=offset;
         viewport()->update(); return;
@@ -809,6 +871,7 @@ void AlignmentView::mousePressEvent(QMouseEvent* event) {
     setFocus();
     const auto point = event->position().toPoint();
     if (point.y() >= rulerHeight_ && point.x() < nameWidth_) {
+        nameSelectionFocus_=true;
         const auto r = static_cast<std::size_t>((point.y() - rulerHeight_) / rowHeight_ + verticalScrollBar()->value());
         if (r >= document_->rows().size()) {
             selected_.clear(); notify_selection(); return;
@@ -831,6 +894,7 @@ void AlignmentView::mousePressEvent(QMouseEvent* event) {
         if(selected_.contains(id)){rowDragStart_=point;rowDragIds_=selected_ids();}
         notify_selection();
     } else if (point.y() < rulerHeight_ && point.x() >= nameWidth_ && !document_->rows().empty()) {
+        nameSelectionFocus_=false;
         const auto column = static_cast<std::size_t>((point.x() - nameWidth_) / cellWidth_ + horizontalScrollBar()->value());
         if (column >= document_->columns()) return;
         const auto anchor = event->modifiers().testFlag(Qt::ShiftModifier) && selectionOrigin_ ? selectionOrigin_->column : column;
@@ -860,6 +924,10 @@ void AlignmentView::mousePressEvent(QMouseEvent* event) {
             }
             if (mode_!=Mode::View && fragment_contains(*cell) && !event->modifiers().testFlag(Qt::ShiftModifier)) {
                 dragAnchor_ = cell; draggingBlock_ = true; dragOffset_ = 0;
+                if (nameSelectionFocus_) {
+                    nameSelectionFocus_=false;lastResidueColumn_=cell->column;
+                    if (selection_changed) selection_changed();
+                }
             } else {
                 clear_fragment(false); dragAnchor_ = cell; selectionOrigin_ = cell;
                 const auto id = document_->rows()[cell->row].id;
@@ -870,6 +938,7 @@ void AlignmentView::mousePressEvent(QMouseEvent* event) {
             viewport()->update(); return;
         }
         clear_fragment(false);
+        nameSelectionFocus_=false;lastResidueColumn_=cell->column;
         caretId_ = document_->rows()[cell->row].id;
         caretColumn_ = std::min(cell->column, document_->rows()[cell->row].symbols.size());
         notify_selection();
@@ -936,6 +1005,13 @@ void AlignmentView::mouseMoveEvent(QMouseEvent* event) {
                 QString::number(static_cast<qulonglong>(row.symbols.residue_count()));
             if(translationEnabled_&&translation_&&translation_->content==document_->content_id()&&cell->column<translation_->map.at.size()){const auto slot=translation_->map.at[cell->column];if(slot>=0)if(const auto* translated=translation_->row(row.id)){const auto& span=translation_->map.codons[static_cast<std::size_t>(slot)];const auto call=translated->calls[static_cast<std::size_t>(slot)];info+=QString("\nTranslation: %1; coding columns %2–%3%4\nCtrl+C copies underlying nucleotides").arg(QChar::fromLatin1(call.amino)).arg(span.first()+1).arg(span.last()+1).arg(span.cells<3?" (incomplete trailing codon)":"");if(call.flags&ContextStop)info+="\nContext-dependent termination; displayed as sense amino acid";if(call.flags&PossibleStop)info+="\nAmbiguity includes a possible stop";}}
             if(auto span=protein_span(row,cell->column))info+=QString("\nAmino-acid token: %1; display cells %2–%3").arg(QChar::fromLatin1(row.symbols.text()[span->first()])).arg(span->first()+1).arg(span->last()+1);
+            if (const auto id=document_->partition_at(cell->column)) {
+                const auto range=document_->partition_range(*id);
+                for (const auto& part : document_->partitions()) if (part.id==id) {
+                    info+=QString("\nPartition %1 · column %2").arg(utf8(part.name)).arg(cell->column-range.start+1);
+                    break;
+                }
+            }
             QToolTip::showText(event->globalPosition().toPoint(), info, viewport());
             return;
         }
@@ -991,17 +1067,20 @@ std::vector<SequenceId> AlignmentView::selected_ids() const {
     return result;
 }
 void AlignmentView::select_all() {
+    nameSelectionFocus_=true;
     if (document_) for (const auto& row : document_->rows()) selected_.insert(row.id);
     notify_selection();
 }
-void AlignmentView::unselect_all() { selected_.clear(); notify_selection(); }
+void AlignmentView::unselect_all() { nameSelectionFocus_=true;selected_.clear(); notify_selection(); }
 void AlignmentView::invert_selection() {
+    nameSelectionFocus_=true;
     if (document_) for (const auto& row : document_->rows()) {
         if (selected_.contains(row.id)) selected_.erase(row.id); else selected_.insert(row.id);
     }
     notify_selection();
 }
 void AlignmentView::select_ids(const std::vector<SequenceId>& ids) {
+    nameSelectionFocus_=true;
     selected_.clear();
     if (document_) {
         const std::unordered_set<SequenceId> requested(ids.begin(), ids.end());
@@ -1053,28 +1132,33 @@ void AlignmentView::highlight_selected_bases(bool highlight) {
 }
 
 void AlignmentView::mark_low_quality(unsigned threshold,
-    const std::optional<std::unordered_set<SequenceId>>& rows) {
-    if(!document_||!threshold)return;
-    for(const auto& row:document_->rows()){
-        if(!row.trace||(rows&&!rows->contains(row.id)))continue;
-        const auto& link=*row.trace;
-        const auto& evidence=*link.original;
-        if(evidence.quality.empty())continue;
+    const std::optional<std::unordered_set<SequenceId>>& rows,const std::vector<PartitionId>& partitions) {
+    if (!document_ || !threshold) return;
+    for (const auto& row:document_->rows()) {
+        if (rows && !rows->contains(row.id)) continue;
         std::vector<CellRange> ranges;
-        std::size_t ordinal=0;
-        for(std::size_t column=0;column<row.symbols.size();++column){
-            const auto symbol=row.symbols.text()[column];
-            if(is_gap(symbol))continue;
-            const auto call=link.originalCalls[ordinal++];
-            if(call<0)continue;
-            const auto index=static_cast<std::size_t>(call);
-            const auto original=link.reversed?trace_complement(evidence.calls[index]):evidence.calls[index];
-            if(evidence.quality[index]>=threshold||
-               std::toupper(static_cast<unsigned char>(symbol))!=std::toupper(static_cast<unsigned char>(original)))continue;
-            if(!ranges.empty()&&ranges.back().end==column)ranges.back().end=column+1;
-            else ranges.push_back({column,column+1});
-        }
-        if(!ranges.empty())document_->mark_cells(row.id,std::move(ranges));
+        const auto mark=[&](std::size_t start,std::size_t width,const TraceLink& link) {
+            const auto id=document_->partition_at(start);
+            if (!partitions.empty() && (!id || std::find(partitions.begin(),partitions.end(),*id)==partitions.end())) return;
+            const auto& evidence=*link.original;
+            if (evidence.quality.empty()) return;
+            std::size_t ordinal=0;
+            for (auto column=start;column<start+width;++column) {
+                const auto symbol=row.symbols.text()[column];
+                if (is_gap(symbol)) continue;
+                const auto call=link.originalCalls[ordinal++];
+                if (call<0) continue;
+                const auto index=static_cast<std::size_t>(call);
+                const auto original=link.reversed?trace_complement(evidence.calls[index]):evidence.calls[index];
+                if (evidence.quality[index]>=threshold ||
+                    std::toupper(static_cast<unsigned char>(symbol))!=std::toupper(static_cast<unsigned char>(original))) continue;
+                if (!ranges.empty() && ranges.back().end==column) ranges.back().end=column+1;
+                else ranges.push_back({column,column+1});
+            }
+        };
+        if (row.trace) mark(0,row.symbols.size(),*row.trace);
+        for (const auto& span:row.traceSpans) mark(span.start,span.width,*span.link);
+        if (!ranges.empty()) document_->mark_cells(row.id,std::move(ranges));
     }
     viewport()->update();
 }
@@ -1195,7 +1279,7 @@ void AlignmentView::contextMenuEvent(QContextMenuEvent* event) {
     auto* doublePeaks=menu.addAction("Double peak calling…",[this]{if(double_peak_requested)double_peak_requested();});
     doublePeaks->setToolTip("Preview IUPAC substitutions supported by two peaks in linked chromatograms.");
     doublePeaks->setEnabled(document_&&double_peak_requested&&
-        std::any_of(document_->rows().begin(),document_->rows().end(),[](const auto& row){return bool(row.trace);}));
+        std::any_of(document_->rows().begin(),document_->rows().end(),[](const auto& row){return bool(row.trace)||!row.traceSpans.empty();}));
     menu.addSeparator();
     menu.addAction("NCBI nucleotide BLAST…",[this]{if(blast_requested)blast_requested(false);})->setEnabled(!selected_.empty());
     menu.addSeparator();
@@ -1235,6 +1319,7 @@ void AlignmentView::ensure_caret_visible() {
 }
 void AlignmentView::keyPressEvent(QKeyEvent* event) {
     if (event->key() == Qt::Key_Escape) {
+        nameSelectionFocus_=false;
         clear_row_drag(); clear_fragment(); selected_.clear(); caretId_.reset();
         notify_selection(); event->accept(); return;
     }
@@ -1267,6 +1352,7 @@ void AlignmentView::keyPressEvent(QKeyEvent* event) {
             event->key()==Qt::Key_Up || event->key()==Qt::Key_Down ||
             event->key()==Qt::Key_Home || event->key()==Qt::Key_End;
         if (arrow) {
+            nameSelectionFocus_=false;
             // Any rectangular selection can collapse to an unambiguous caret.
             const bool stretch = fragment_ && ((fragment_->width>1&&!insertable_selection()) || fragment_->ids.size()>1);
             if (fragment_) {
@@ -1292,6 +1378,7 @@ void AlignmentView::keyPressEvent(QKeyEvent* event) {
             default: break;
             }
             const auto id=*caretId_; const auto column=caretColumn_;
+            lastResidueColumn_=column;
             clear_fragment(); caretId_=id; caretColumn_=column;
             if (column<document_->sequence(id).symbols.size()) select_fragment({{id},column,1});
             else notify_selection();
@@ -1317,7 +1404,7 @@ bool AlignmentView::insertable_selection()const{if(!fragment_)return true;if(fra
 namespace kleiotide {
 bool AlignmentView::can_copy_translation()const{return expanded_translation_fragment().has_value();}
 std::optional<AlignmentView::Fragment> AlignmentView::expanded_translation_fragment()const{
-    if(!document_||!translationEnabled_||!translation_||translation_->content!=document_->content_id()||translation_->settings!=document_->translation_settings()||!fragment_||fragment_->ids.size()!=1)return {};
+    if(!document_||!translationEnabled_||!translation_||translation_->content!=document_->content_id()||(document_->partitions().empty()&&translation_->settings!=document_->translation_settings())||!fragment_||fragment_->ids.size()!=1)return {};
     const auto& f=*fragment_;
     if(document_->sequence(f.ids.front()).kind!=RowKind::Nucleotide||!translation_->row(f.ids.front())||translation_->map.phaseErrors)return {};
     const auto end=f.start+f.width;const auto& map=translation_->map;

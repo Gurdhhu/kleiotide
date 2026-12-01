@@ -18,6 +18,27 @@ bool identical_ignoring_gaps(const Sequence& a,const Sequence& b,CollapseCancel 
         if((++steps&4095)==0)check(cancel);
     }
 }
+bool identical_ignoring_gaps(const Document& document,const Sequence& a,const Sequence& b,CollapseCancel cancel) {
+    if (document.partitions().empty()) return identical_ignoring_gaps(a,b,std::move(cancel));
+    if (a.kind!=b.kind || a.representation!=b.representation ||
+        a.symbols.residue_count()!=b.symbols.residue_count()) return false;
+    const auto& x=a.symbols.text();
+    const auto& y=b.symbols.text();
+    std::size_t start=0;
+    for (const auto& part:document.partitions()) {
+        const auto end=start+part.width;
+        auto i=start,j=start;
+        while (true) {
+            while (i<end && is_gap(x[i])) { if (!(i&4095)) check(cancel);++i; }
+            while (j<end && is_gap(y[j])) { if (!(j&4095)) check(cancel);++j; }
+            if (i==end || j==end) { if (i!=j) return false;break; }
+            if (upper(x[i++])!=upper(y[j++])) return false;
+            if (!(i&4095)) check(cancel);
+        }
+        start=end;
+    }
+    return true;
+}
 CollapsePlan plan_identical_collapse(const Document& d,bool selectedOnly,const std::vector<SequenceId>& selected,bool includeMasks,CollapseCancel cancel,CollapseProgress progress){
     CollapsePlan result;result.revision=d.state_id();check(cancel);
     std::unordered_set<SequenceId> chosen;
@@ -32,7 +53,7 @@ CollapsePlan plan_identical_collapse(const Document& d,bool selectedOnly,const s
         add(static_cast<unsigned char>(row.kind));add(static_cast<unsigned char>(row.representation));std::size_t steps=0;
         for(char c:row.symbols.text()){if((++steps&4095)==0)check(cancel);if(!is_gap(c))add(static_cast<unsigned char>(upper(c)));}
         auto& candidates=lookup[hash];std::optional<std::size_t> matching;
-        for(auto at:candidates)if(identical_ignoring_gaps(d.rows()[buckets[at].first],row,cancel)){matching=at;break;}
+        for(auto at:candidates)if(identical_ignoring_gaps(d,d.rows()[buckets[at].first],row,cancel)){matching=at;break;}
         if(!matching){matching=buckets.size();candidates.push_back(*matching);buckets.push_back({rowIndex,{}});}
         buckets[*matching].cluster.members.push_back(row.id);
     }
