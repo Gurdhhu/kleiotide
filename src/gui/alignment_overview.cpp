@@ -151,7 +151,8 @@ void AlignmentOverview::paintEvent(QPaintEvent*){
         const auto x_at=[&](std::size_t column){
             return area.left()+static_cast<int>(static_cast<double>(column)*area.width()/document_->columns());
         };
-        const QFontMetrics metrics(p.font());
+        const auto active=view_->caret_partition();
+        const auto labelFont=p.font();
         for (const auto& part : document_->partitions()) {
             const auto x=x_at(start);
             if (start) {
@@ -159,12 +160,16 @@ void AlignmentOverview::paintEvent(QPaintEvent*){
                 p.drawLine(x,area.top()-5,x,area.bottom());
             }
             start+=part.width;
+            auto font=labelFont;
+            font.setBold(active==part.id);
+            p.setFont(font);
+            const QFontMetrics metrics(font);
             const int available=x_at(start)-x-5;
             const auto title=metrics.elidedText(QString::fromStdString(part.name),Qt::ElideRight,std::max(0,available-3));
             if (!title.isEmpty()) {
                 const QRect badge(x+3,area.top()-19,metrics.horizontalAdvance(title)+4,14);
-                p.fillRect(badge,QColor(219,233,242));
-                p.setPen(QColor(29,78,108));p.drawText(badge.adjusted(2,0,0,0),Qt::AlignVCenter,title);
+                p.fillRect(badge,active==part.id?QColor(29,78,108):QColor(219,233,242));
+                p.setPen(active==part.id?Qt::white:QColor(29,78,108));p.drawText(badge.adjusted(2,0,0,0),Qt::AlignVCenter,title);
             }
         }
     }

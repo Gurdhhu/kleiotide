@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(Kleiotide VERSION 0.31.1 LANGUAGES CXX)
+project(Kleiotide VERSION 0.31.2 LANGUAGES CXX)
 if(POLICY CMP0177)
   cmake_policy(SET CMP0177 NEW)
 endif()
@@ -136,6 +136,7 @@ if(KLEIOTIDE_BUILD_GUI)
     src/gui/residue_palette_dialog.cpp
     src/gui/recovery.cpp
     src/gui/tool_discovery.cpp
+    src/gui/dependency_manager.cpp
     src/gui/app_settings.cpp
     src/gui/settings_dialog.cpp
     src/gui/main_window.cpp
@@ -180,6 +181,14 @@ if(KLEIOTIDE_BUILD_GUI)
   endif()
   qt_add_executable(kleiotide src/gui/main.cpp)
   target_link_libraries(kleiotide PRIVATE kleiotide_gui)
+  if(WIN32)
+    qt_add_resources(kleiotide "dependency_scripts"
+      PREFIX "/dependency" BASE tools/windows/installer FILES
+      tools/windows/installer/Install-Dependency.ps1
+      tools/windows/installer/Remove-Dependency.ps1
+      tools/windows/installer/Mafft-Files.ps1
+      tools/windows/installer/mafft-7.526-files.txt)
+  endif()
   set_target_properties(kleiotide PROPERTIES WIN32_EXECUTABLE TRUE MACOSX_BUNDLE TRUE)
   if(APPLE)
     set_target_properties(kleiotide PROPERTIES

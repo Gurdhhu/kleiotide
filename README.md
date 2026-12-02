@@ -29,7 +29,7 @@
 
 ## Installation
 
-Downloads below target [**v0.31.1-rc1**][release]. Other versions are available on the [releases page](https://github.com/Gurdhhu/kleiotide/releases).
+Downloads below target [**v0.31.2-rc1**][release]. Other versions are available on the [releases page](https://github.com/Gurdhhu/kleiotide/releases).
 
 ### Windows
 
@@ -40,7 +40,7 @@ Download the [Windows x64 installer ZIP][windows-zip], extract it, and run the s
 Download the [Debian 13 (trixie) amd64 package][debian-deb]. In a terminal opened in the download folder, run:
 
 ```sh
-sudo apt install ./kleiotide_0.31.1-1.deb13_amd64.deb
+sudo apt install ./kleiotide_0.31.2-1.deb13_amd64.deb
 ```
 
 Launch **Kleiotide** from your desktop menu. APT normally installs the recommended MAFFT and NCBI BLAST+ packages. Use `--no-install-recommends` to skip them.
@@ -79,7 +79,7 @@ Windows setup can install MAFFT and NCBI BLAST+ and create a desktop shortcut. D
 
 **Help → Check for updates…** lists newer public builds. From there you can download and install a compatible Windows x64 installer or Debian 13 amd64 package. Debian in-app installation uses APT and PolicyKit. Other systems can open the release page for source and build instructions.
 
-- [Latest release](https://github.com/Gurdhhu/kleiotide/releases/tag/v0.31.1-rc1)
+- [Latest release](https://github.com/Gurdhhu/kleiotide/releases/tag/v0.31.2-rc1)
 - [User guides](docs/README.md#user-guides)
 - [Build from source](docs/development/BUILDING.md)
 - [Windows installer preparation](docs/development/WINDOWS_INSTALLER.md)
@@ -96,8 +96,8 @@ The source code and issue tracker are on [GitHub](https://github.com/Gurdhhu/kle
 
 Copyright © 2026 Oleg Shchepin. The program is licensed under [GPL version 3 only](LICENSE) and provided without warranty. See the [licensing details](LICENSE-STATUS.md). **Elizaveta Shchepina (Storminka / Io Tikhaya)** designed the logo and icon. The name and official artwork have a separate [branding policy](BRANDING.md). Third-party components retain their own licenses. See [dependencies](docs/development/DEPENDENCIES.md).
 
-[release]: https://github.com/Gurdhhu/kleiotide/releases/tag/v0.31.1-rc1
-[windows-zip]: https://github.com/Gurdhhu/kleiotide/releases/download/v0.31.1-rc1/Kleiotide_0.31.1_rc1_Windows_x64_Setup.zip
-[debian-deb]: https://github.com/Gurdhhu/kleiotide/releases/download/v0.31.1-rc1/kleiotide_0.31.1-1.deb13_amd64.deb
-[source-tar]: https://github.com/Gurdhhu/kleiotide/archive/refs/tags/v0.31.1-rc1.tar.gz
-[source-zip]: https://github.com/Gurdhhu/kleiotide/archive/refs/tags/v0.31.1-rc1.zip
+[release]: https://github.com/Gurdhhu/kleiotide/releases/tag/v0.31.2-rc1
+[windows-zip]: https://github.com/Gurdhhu/kleiotide/releases/download/v0.31.2-rc1/Kleiotide_0.31.2_rc1_Windows_x64_Setup.zip
+[debian-deb]: https://github.com/Gurdhhu/kleiotide/releases/download/v0.31.2-rc1/kleiotide_0.31.2-1.deb13_amd64.deb
+[source-tar]: https://github.com/Gurdhhu/kleiotide/archive/refs/tags/v0.31.2-rc1.tar.gz
+[source-zip]: https://github.com/Gurdhhu/kleiotide/archive/refs/tags/v0.31.2-rc1.zip

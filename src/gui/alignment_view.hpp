@@ -97,6 +97,7 @@ public:
     QColor site_highlight_color()const{return siteColor_;}
     void set_name_area_width(int width) {resize_name_area(width);}
     int name_area_width() const noexcept { return nameWidth_; }
+    std::optional<PartitionId> caret_partition() const;
     int ruler_height() const noexcept { return rulerHeight_; }
     int row_height() const noexcept { return rowHeight_; }
     int cell_width() const noexcept { return cellWidth_; }

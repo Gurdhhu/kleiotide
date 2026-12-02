@@ -3,6 +3,11 @@
 #include "core/translation.hpp"
 #include "gui/file_output.hpp"
 #include "gui/table_io.hpp"
+#include "gui/table_export.hpp"
+
+#include <QApplication>
+#include <QClipboard>
+#include <QStyledItemDelegate>
 
 #include <QAbstractItemModel>
 #include <QCheckBox>
@@ -145,6 +150,200 @@ private:
     bool draggingFiles_=false;
 };
 
+class CoverageDelegate final : public QStyledItemDelegate {
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+    void paint(QPainter* painter,const QStyleOptionViewItem& option,const QModelIndex& index) const override {
+        const auto fraction=index.data(Qt::UserRole);
+        if (!fraction.isValid() || option.state.testFlag(QStyle::State_Selected)) {
+            QStyledItemDelegate::paint(painter,option,index);
+            return;
+        }
+        auto item=option;
+        initStyleOption(&item,index);
+        const auto area=item.rect.adjusted(1,2,-1,-2);
+        painter->save();
+        painter->fillRect(item.rect,QColor("#eef0f3"));
+        const int width=qRound(area.width()*fraction.toDouble());
+        painter->fillRect(QRect(area.left(),area.top(),width,area.height()),QColor("#9bc9ef"));
+        painter->setPen(QColor("#263749"));
+        painter->drawText(item.rect.adjusted(6,0,-3,0),Qt::AlignVCenter|Qt::AlignLeft,item.text);
+        painter->restore();
+    }
+};
+
+class CoverageTables final : public QWidget {
+public:
+    explicit CoverageTables(QWidget* parent,const Document* source=nullptr) : QWidget(parent), source_(source) {
+        auto* layout=new QVBoxLayout(this);
+        layout->setContentsMargins(0,0,0,0);
+        summary_=new QLabel(this);
+        summary_->setObjectName("concatenationSummary");
+        summary_->setWordWrap(true);
+        summary_->setTextFormat(Qt::PlainText);
+        summary_->setToolTip("Missingness includes gaps, unknown symbols and cells padded in the alignment.");
+        layout->addWidget(summary_);
+        auto* inset=new QHBoxLayout;
+        layout->addLayout(inset);
+        const auto make_toggle=[&](const QString& name,const char* id) {
+            auto* button=new QToolButton(this);
+            button->setObjectName(id);button->setText(name);
+            button->setCheckable(true);button->setArrowType(Qt::RightArrow);
+            button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+            inset->addWidget(button);
+            return button;
+        };
+        occupancyToggle_=make_toggle("Samples by number of partitions with data","sampleCoverageToggle");
+        detailToggle_=make_toggle("Partition diagnostics","partitionDiagnosticsToggle");
+        detailToggle_->setToolTip("Find sparsely sampled partitions and groups of partitions linked by shared samples.");
+        inset->addStretch();
+        const auto make_table=[&](const char* id) {
+            auto* table=new QTableWidget(this);
+            table->setObjectName(id);
+            table->verticalHeader()->hide();
+            table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+            return table;
+        };
+        occupancy_=make_table("partitionCounts");
+        occupancy_->setMaximumSize(380,140);
+        details_=make_table("partitionDiagnostics");
+        details_->setMaximumHeight(150);
+        for (auto [toggle,table]:{std::pair{occupancyToggle_,occupancy_},std::pair{detailToggle_,details_}}) {
+            layout->addWidget(table);table->hide();
+            table->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+            connect(toggle,&QToolButton::toggled,this,[this,toggle,table](bool expanded) {
+                toggle->setArrowType(expanded?Qt::DownArrow:Qt::RightArrow);
+                table->setVisible(expanded && data_);
+            });
+        }
+        grid_=make_table("sampleOccupancy");
+        grid_->setItemDelegate(new CoverageDelegate(grid_));
+        grid_->setToolTip("Blue bars show the fraction of a partition with known data. Gaps and unknown-only samples are absent.");
+        layout->addWidget(grid_,1);
+        auto* commands=new QHBoxLayout;
+        layout->addLayout(commands);
+        copy_=new QPushButton("Copy table",this);
+        save_=new QPushButton("Save table…",this);
+        copy_->setToolTip("Copy every retained sample, even if the preview shows only the first 250, as tab-separated text.");
+        save_->setToolTip("Save the complete coverage matrix, sample counts and partition diagnostics as XLSX, TSV or CSV.");
+        commands->addWidget(copy_);commands->addWidget(save_);commands->addStretch();
+        connect(copy_,&QPushButton::clicked,this,[this] {
+            try { QApplication::clipboard()->setText(QString::fromUtf8(report_delimited({matrix_report()}))); }
+            catch (const std::exception& e) { warn(this,e); }
+        });
+        connect(save_,&QPushButton::clicked,this,[this] {
+            try {
+                const auto path=choose_table_path(this,"partition-coverage.xlsx",source_);
+                if (path.isEmpty()) return;
+                const auto bytes=report_bytes(path,{matrix_report(),occupancy_report(),detail_report()});
+                const auto error=write_export_atomic(path,OutputFormat::Table,source_,
+                    [&](auto& out){out.write(bytes.constData(),bytes.size());});
+                if (!error.isEmpty()) QMessageBox::warning(this,"Save partition coverage",error);
+            } catch (const std::exception& e) { warn(this,e); }
+        });
+    }
+
+    void reset() {
+        data_=nullptr;
+        summary_->clear();
+        grid_->clear();grid_->setRowCount(0);grid_->setColumnCount(0);
+        occupancy_->hide();details_->hide();
+        occupancyToggle_->setEnabled(false);detailToggle_->setEnabled(false);
+        copy_->setEnabled(false);save_->setEnabled(false);
+    }
+    void show_coverage(const ConcatenationPreview& coverage,QStringList notes={}) {
+        data_=&coverage;
+        const auto count=coverage.samples.size();
+        const auto partitions=coverage.partitions.size();
+        summary_->setText(QString("%1 partitions · %2 columns · %3 samples · %4 missing · %5 samples with data in every partition")
+            .arg(partitions).arg(coverage.width).arg(count)
+            .arg(count?percent(coverage.missingPercent):QString("—")).arg(coverage.occupancy.back()));
+        if (coverage.filteredSamples) notes<<QString("%1 samples excluded by the coverage filter.").arg(coverage.filteredSamples);
+        if (coverage.occupancy.front()) notes<<QString("%1 retained samples have no known data.").arg(coverage.occupancy.front());
+        if (coverage.connectedGroups>1)
+            notes<<QString("%1 groups of partitions have no samples connecting them. See Partition diagnostics.").arg(coverage.connectedGroups);
+        if (!notes.isEmpty()) summary_->setText(summary_->text()+"\n"+notes.join("\n"));
+        fill_table(occupancy_,occupancy_rows());
+        fill_table(details_,detail_rows());
+        occupancyToggle_->setEnabled(true);detailToggle_->setEnabled(true);
+        occupancy_->setVisible(occupancyToggle_->isChecked());details_->setVisible(detailToggle_->isChecked());
+        auto headings=matrix_headers();
+        grid_->setColumnCount(headings.size());
+        grid_->setHorizontalHeaderLabels(headings);
+        grid_->setColumnWidth(0,180);
+        const auto shown=std::min<std::size_t>(250,count);
+        grid_->setRowCount(static_cast<int>(shown));
+        for (std::size_t i=0;i<shown;++i) {
+            const auto& sample=coverage.samples[i];
+            auto* title=new QTableWidgetItem(label(sample.name));title->setToolTip(title->text());
+            grid_->setItem(static_cast<int>(i),0,title);
+            for (std::size_t j=0;j<partitions;++j) {
+                const auto known=sample.knownSites[j],width=coverage.partitions[j].width;
+                auto* item=new QTableWidgetItem(known?"Data":"Absent");
+                item->setData(Qt::UserRole,static_cast<double>(known)/width);
+                item->setToolTip(known?QString("%1 of %2 columns with known data").arg(known).arg(width):
+                    QString("No known data: %1").arg(QStringList{"no matched row","gaps only","unknown symbols only","data"}[static_cast<int>(sample.coverage[j])]));
+                grid_->setItem(static_cast<int>(i),static_cast<int>(j+1),item);
+            }
+        }
+        if (shown<count) summary_->setText(summary_->text()+QString("\nShowing the first %1 samples. Copy and Save include every retained sample.").arg(shown));
+        copy_->setEnabled(count!=0);save_->setEnabled(true);
+    }
+private:
+    static QString percent(double value) {return QString::number(value,'f',1)+"%";}
+    static void fill_table(QTableWidget* table,const TextTable& rows) {
+        table->setColumnCount(rows.front().size());
+        table->setHorizontalHeaderLabels(rows.front());
+        table->setRowCount(static_cast<int>(rows.size()-1));
+        for (std::size_t i=1;i<rows.size();++i)
+            for (int j=0;j<rows[i].size();++j)
+                table->setItem(static_cast<int>(i-1),j,new QTableWidgetItem(rows[i][j]));
+    }
+    QStringList matrix_headers() const {
+        QStringList headings{"Sample"};
+        std::size_t start=0;
+        for (const auto& part:data_->partitions) {
+            headings<<label(part.name)+" · "+coordinates(start,part.width);
+            start+=part.width;
+        }
+        return headings;
+    }
+    TableSheet matrix_report() const {
+        TableSheet report{"Sample coverage",{matrix_headers()}};
+        for (const auto& sample:data_->samples) {
+            QStringList row{label(sample.name)};
+            for (std::size_t j=0;j<sample.knownSites.size();++j) {
+                const auto known=sample.knownSites[j];
+                row<<(known?QString("Data (%1/%2)").arg(known).arg(data_->partitions[j].width):QString("Absent"));
+            }
+            report.rows.push_back(std::move(row));
+        }
+        return report;
+    }
+    TextTable occupancy_rows() const {
+        TextTable rows{{"Partitions with data","Samples"}};
+        for (std::size_t i=1;i<data_->occupancy.size();++i)
+            rows.push_back({QString::number(i),QString::number(data_->occupancy[i])});
+        return rows;
+    }
+    TextTable detail_rows() const {
+        TextTable rows{{"Partition","Columns","Samples with data","Missing cells","Shared-sample group"}};
+        for (std::size_t i=0;i<data_->partitions.size();++i)
+            rows.push_back({label(data_->partitions[i].name),QString::number(data_->partitions[i].width),
+                QString::number(data_->samplesWithData[i]),data_->samples.empty()?QString("—"):percent(data_->partitionMissingPercent[i]),
+                data_->connectedGroup[i]?QString::number(data_->connectedGroup[i]):QString("No data")});
+        return rows;
+    }
+    TableSheet occupancy_report() const { return {"Sample counts",occupancy_rows(),{0,1}}; }
+    TableSheet detail_report() const { return {"Partition diagnostics",detail_rows(),{1,2}}; }
+    const Document* source_;
+    const ConcatenationPreview* data_=nullptr;
+    QLabel* summary_;
+    QToolButton *occupancyToggle_,*detailToggle_;
+    QTableWidget *occupancy_,*details_,*grid_;
+    QPushButton *copy_,*save_;
+};
+
 class ConcatenationDialog final : public QDialog {
 public:
     ConcatenationDialog(QWidget* parent,FastaImport initial) : QDialog(parent) {
@@ -206,37 +405,15 @@ public:
         minimumEnabled_->setObjectName("minimumPartitionFilter");
         minimumEnabled_->setToolTip("Keep only samples with data in at least this many partitions. Gaps and unknown-only segments do not count.");
         minimum_=new QSpinBox(this);minimum_->setObjectName("minimumPartitions");
-        minimum_->setRange(2,2);minimum_->setEnabled(false);
+        minimum_->setRange(1,1);minimum_->setEnabled(false);
         minimum_->setToolTip("Minimum number of partitions with known sequence data for each retained sample.");
         filter->addWidget(minimumEnabled_);filter->addWidget(minimum_);filter->addWidget(new QLabel("partitions",this));
         filter->addStretch();form->addRow(filter);
         layout->addLayout(form);
-        summary_=new QLabel(this);summary_->setObjectName("concatenationSummary");summary_->setWordWrap(true);summary_->setTextInteractionFlags(Qt::TextSelectableByMouse);
-        summary_->setTextFormat(Qt::PlainText);
-        summary_->setToolTip("Missingness is the percentage of cells containing gaps or unknown characters, including absent samples and padded rows.");
-        layout->addWidget(summary_);
         notice_=new QLabel(this);notice_->setObjectName("concatenationNotice");notice_->setWordWrap(true);
         notice_->setTextFormat(Qt::PlainText);notice_->setTextInteractionFlags(Qt::TextSelectableByMouse);notice_->hide();
         layout->addWidget(notice_);
-        statistics_=new QToolButton(this);statistics_->setObjectName("sampleCoverageToggle");
-        statistics_->setText("Samples by number of partitions with data");
-        statistics_->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-        statistics_->setCheckable(true);statistics_->setArrowType(Qt::RightArrow);
-        statistics_->setToolTip("Show how many retained samples have known data in exactly one, two, or more partitions.");
-        layout->addWidget(statistics_,0,Qt::AlignLeft);
-        occupancy_=new QTableWidget(this);occupancy_->setObjectName("partitionCounts");
-        occupancy_->setColumnCount(2);occupancy_->setHorizontalHeaderLabels({"Partitions with data","Samples"});
-        occupancy_->verticalHeader()->hide();occupancy_->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
-        occupancy_->setEditTriggers(QAbstractItemView::NoEditTriggers);
-        occupancy_->setMaximumSize(380,148);occupancy_->hide();layout->addWidget(occupancy_);
-        QObject::connect(statistics_,&QToolButton::toggled,this,[this](bool expanded){
-            statistics_->setArrowType(expanded?Qt::DownArrow:Qt::RightArrow);
-            occupancy_->setVisible(expanded&&preview_.has_value());
-        });
-        grid_=new QTableWidget(this);grid_->setObjectName("sampleOccupancy");grid_->setEditTriggers(QAbstractItemView::NoEditTriggers);
-        grid_->verticalHeader()->hide();
-        grid_->setToolTip("Preview of included samples. Data means at least one known symbol. Absent, gaps only and unknown only indicate missing data.");
-        layout->addWidget(grid_,2);
+        coverage_=new CoverageTables(this);layout->addWidget(coverage_,2);
         auto* buttons=new QDialogButtonBox(QDialogButtonBox::Cancel,this);
         open_=buttons->addButton("Open concatenated alignment",QDialogButtonBox::AcceptRole);
         open_->setObjectName("openConcatenatedAlignment");
@@ -343,7 +520,7 @@ private:
         leaves_.clear();
         if (!list_->count()) { loading_=false;refresh(false);return; }
         loading_=true;
-        summary_->setText("Reading input alignments…");
+        show_notice("Reading input alignments…",false,true);
         std::vector<std::pair<QString,QString>> sources;
         QSet<QString> seen;
         for (int i=0;i<list_->count();++i) {
@@ -468,16 +645,14 @@ private:
         customLabel_->setVisible(literal);custom_->setVisible(literal);
         form_->setRowVisible(tableOptions_,mode_->currentIndex()==2);
         const QSignalBlocker block(minimum_);
-        minimum_->setMaximum(std::max(2,list_->count()));
+        minimum_->setMaximum(std::max(1,list_->count()));
         minimumEnabled_->setEnabled(list_->count()>=2);
         minimum_->setEnabled(minimumEnabled_->isChecked()&&list_->count()>=2);
-        preview_.reset();open_->setEnabled(false);export_->setEnabled(false);
-        statistics_->setEnabled(false);occupancy_->hide();notice_->hide();
-        inputs_.clear();grid_->clear();grid_->setRowCount(0);grid_->setColumnCount(0);
-        summary_->clear();
+        coverage_->reset();preview_.reset();open_->setEnabled(false);export_->setEnabled(false);
+        notice_->hide();inputs_.clear();
         if (reload) { load_inputs();return; }
-        if (loading_) { summary_->setText("Reading input alignments…");return; }
-        if (list_->count()<2) { summary_->setText("Add at least two partitions to preview the alignment.");return; }
+        if (loading_) { show_notice("Reading input alignments…",false,true);return; }
+        if (list_->count()<2) { show_notice("Add at least two partitions to preview the alignment.",false,true);return; }
         try {
             const auto orderedInputs=ordered();
             for (const auto& input : orderedInputs) inputs_.push_back({input.name.toStdString(),input.document.get()});
@@ -513,54 +688,25 @@ private:
             const auto& value=*preview_;
             if (value.partitions.size()>=static_cast<std::size_t>(std::numeric_limits<int>::max()))
                 throw std::length_error("Too many partitions to display in the preview.");
-            QStringList details,isolated;
-            occupancy_->setRowCount(static_cast<int>(value.partitions.size()));
-            for (std::size_t i=1;i<value.occupancy.size();++i) {
-                occupancy_->setItem(static_cast<int>(i-1),0,new QTableWidgetItem(QString::number(i)));
-                occupancy_->setItem(static_cast<int>(i-1),1,new QTableWidgetItem(QString::number(value.occupancy[i])));
-            }
-            statistics_->setEnabled(true);occupancy_->setVisible(statistics_->isChecked());
-            std::size_t start=0;
-            grid_->setColumnCount(static_cast<int>(value.partitions.size()+1));
-            QStringList titles{"Sample"};
+            QStringList notes,isolated;
             for (std::size_t i=0;i<value.partitions.size();++i) {
                 const auto& part=value.partitions[i];
                 if (!value.hasSharedData[i]) isolated.push_back(label(part.name));
-                titles.push_back(label(part.name)+" · "+coordinates(start,part.width));
-                start+=part.width;
                 if (value.excluded[i] || value.unmapped[i] || value.ragged[i])
-                    details.push_back(QString("%1 · %2 excluded, %3 unmapped%4")
-                        .arg(label(part.name)).arg(value.excluded[i]).arg(value.unmapped[i])
-                        .arg(value.ragged[i]?" · short rows padded":""));
+                    notes<<QString("%1 · %2 excluded, %3 unmapped%4").arg(label(part.name))
+                        .arg(value.excluded[i]).arg(value.unmapped[i]).arg(value.ragged[i]?" · short rows padded":"");
             }
-            grid_->setHorizontalHeaderLabels(titles);
-            const auto shown=std::min<std::size_t>(value.samples.size(),250);
-            grid_->setRowCount(static_cast<int>(shown));
-            const QString states[]={"Absent","Gaps only","Unknown only","Data"};
-            for (std::size_t i=0;i<shown;++i) {
-                const auto row=static_cast<int>(i);
-                grid_->setItem(row,0,new QTableWidgetItem(label(value.samples[i].name)));
-                for (std::size_t j=0;j<value.partitions.size();++j)
-                    grid_->setItem(row,static_cast<int>(j+1),new QTableWidgetItem(states[static_cast<unsigned>(value.samples[i].coverage[j])]));
-            }
-            auto text=QString("%1 partitions · %2 columns · %3 samples · %4 missing")
-                .arg(value.partitions.size()).arg(value.width).arg(value.samples.size())
-                .arg(value.samples.empty()?QString("—"):QString::number(value.missingPercent,'f',1)+"%");
-            if (value.filteredSamples) text+=QString("\n%1 samples excluded by the minimum partition filter.").arg(value.filteredSamples);
-            if (value.occupancy.front()) text+=QString("\n%1 samples have no known data in any partition.").arg(value.occupancy.front());
-            if (!details.empty()) text+="\n"+details.join("  |  ");
-            if (shown<value.samples.size()) text+=QString("\nShowing the first %1 samples.").arg(shown);
-            summary_->setText(text);
+            coverage_->show_coverage(value,notes);
             if (value.samples.empty()) show_notice("No samples meet the minimum partition requirement.",true);
             else if (!isolated.isEmpty())
                 show_notice("No samples with known data shared with another partition: "+isolated.join(", ")+". Check the sample matching settings.",false);
             open_->setEnabled(!value.samples.empty());export_->setEnabled(!value.samples.empty());
         } catch (const std::exception& error) { show_notice(QString::fromUtf8(error.what()),true); }
     }
-    void show_notice(const QString& text,bool error) {
-        notice_->setStyleSheet(error?"background:#fce0e1;color:#781c25;padding:5px;":
+    void show_notice(const QString& text,bool error,bool neutral=false) {
+        notice_->setStyleSheet(neutral?QString{}:error?"background:#fce0e1;color:#781c25;padding:5px;":
             "background:#fff0cc;color:#684800;padding:5px;");
-        notice_->setText((error?QString("Cannot concatenate: "):QString("Warning: "))+text);
+        notice_->setText((neutral?QString{}:error?QString("Cannot concatenate: "):QString("Warning: "))+text);
         notice_->show();
     }
     InputList* list_;
@@ -570,9 +716,8 @@ private:
     QFormLayout* form_;
     QWidget *identifier_,*tableOptions_;
     QCheckBox* minimumEnabled_;
-    QLabel *summary_,*notice_,*customLabel_;
-    QToolButton* statistics_;
-    QTableWidget *grid_,*occupancy_;
+    QLabel *notice_,*customLabel_;
+    CoverageTables* coverage_;
     QPushButton *open_,*export_;
     QHash<QString,Leaf> leaves_;
     QHash<QString,int> mappingCols_;
@@ -642,29 +787,49 @@ std::optional<std::vector<PartitionId>> choose_partition_scope(
 }
 
 bool manage_partitions_dialog(QWidget* parent,Document& document,std::optional<std::size_t> selectedColumn) {
-    QDialog dialog(parent);dialog.setWindowTitle("Manage partitions");dialog.setObjectName("managePartitionsDialog");dialog.resize(720,375);
+    QDialog dialog(parent);dialog.setWindowTitle("Manage partitions");dialog.setObjectName("managePartitionsDialog");dialog.resize(875,650);
     QVBoxLayout layout(&dialog);
     QLabel hint("Select a partition to move or split it. Double-click its name to rename it. "
                 "Hold Ctrl or Shift to select multiple partitions.",&dialog);
     hint.setWordWrap(true);layout.addWidget(&hint);
-    QListWidget list(&dialog);list.setSelectionMode(QAbstractItemView::ExtendedSelection);layout.addWidget(&list);
+    QListWidget list(&dialog);list.setSelectionMode(QAbstractItemView::ExtendedSelection);layout.addWidget(&list,1);
     list.setObjectName("managedPartitionList");
     list.setToolTip("Shows each partition’s first and last column in the alignment.");
     QHBoxLayout actions;layout.addLayout(&actions);
     std::vector<SequenceId> ids;for (const auto& row : document.rows()) ids.push_back(row.id);
     auto preview=document.subset(ids);
+    QHBoxLayout filter;layout.addLayout(&filter);
+    QCheckBox filterEnabled("Exclude samples present in fewer than",&dialog);
+    filterEnabled.setObjectName("minimumPartitionFilter");
+    filterEnabled.setToolTip("Apply removes samples below the chosen number of partitions with known data. Mask rows stay in the alignment.");
+    QSpinBox minimum(&dialog);minimum.setObjectName("minimumPartitions");minimum.setRange(1,1);
+    minimum.setToolTip("Gaps and unknown-only blocks do not count as data.");
+    QLabel partitionUnits("partitions",&dialog);
+    filter.addWidget(&filterEnabled);filter.addWidget(&minimum);filter.addWidget(&partitionUnits);filter.addStretch();
+    CoverageTables coverage(&dialog,&document);layout.addWidget(&coverage,2);
+    ConcatenationPreview coverageData;
+    std::vector<SequenceId> excluded;
+    const auto refreshCoverage=[&] {
+        const auto count=preview.partitions().size();
+        const QSignalBlocker block(&minimum);
+        minimum.setMaximum(static_cast<int>(std::max<std::size_t>(1,count)));
+        filterEnabled.setEnabled(count!=0);
+        minimum.setEnabled(count && filterEnabled.isChecked());
+        coverage.reset();
+        coverageData=preview_partition_coverage(preview,count&&filterEnabled.isChecked()?minimum.value():0,&excluded);
+        if (count) coverage.show_coverage(coverageData);
+        coverage.setVisible(count!=0);
+    };
+    QObject::connect(&filterEnabled,&QCheckBox::toggled,&dialog,refreshCoverage);
+    QObject::connect(&minimum,&QSpinBox::valueChanged,&dialog,refreshCoverage);
     const auto refresh=[&]{
+        refreshCoverage();
         const auto previous=list.currentItem()?list.currentItem()->data(Qt::UserRole).toULongLong():0;
         list.clear();
         for (const auto& part : preview.partitions()) {
             const auto range=preview.partition_range(part.id);
-            std::size_t samples=0;
-            for (const auto& row : preview.rows()) if (row.kind!=RowKind::Mask) {
-                const auto data=std::string_view(row.symbols.text()).substr(range.start,range.width);
-                samples+=std::any_of(data.begin(),data.end(),[](char c){return !is_gap(c);});
-            }
-            auto* item=new QListWidgetItem(QString("%1 · %2 · %3 columns · %4 samples")
-                .arg(label(part.name),coordinates(range.start,range.width)).arg(range.width).arg(samples),&list);
+            auto* item=new QListWidgetItem(QString("%1 · %2 · %3 columns")
+                .arg(label(part.name),coordinates(range.start,range.width)).arg(range.width),&list);
             item->setData(Qt::UserRole,QVariant::fromValue<qulonglong>(part.id));
             if (part.id==previous) list.setCurrentItem(item);
         }
@@ -759,7 +924,10 @@ bool manage_partitions_dialog(QWidget* parent,Document& document,std::optional<s
     QDialogButtonBox buttons(QDialogButtonBox::Apply|QDialogButtonBox::Cancel,&dialog);layout.addWidget(&buttons);
     QObject::connect(&buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
     QObject::connect(buttons.button(QDialogButtonBox::Apply),&QPushButton::clicked,&dialog,[&]{
-        try { document.adopt_partition_layout(preview);dialog.accept(); }
+        if (!excluded.empty() && QMessageBox::question(&dialog,"Exclude samples",
+            QString("Remove %1 samples from the alignment because they have data in too few partitions? You can undo this.")
+                .arg(excluded.size()),QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)!=QMessageBox::Yes) return;
+        try { document.adopt_partition_layout(preview,excluded);dialog.accept(); }
         catch(const std::exception& error){warn(&dialog,error);}
     });
     refresh();

@@ -2,7 +2,8 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][ValidateSet('MAFFT','BLAST')][string]$Tool,
-    [Parameter(Mandatory)][string]$ProgramFiles64
+    [Parameter(Mandatory)][string]$ProgramFiles64,
+    [scriptblock]$ReplaceOwned
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -58,6 +59,15 @@ try {
         }
         $ready = Test-BlastSuite $directory
     }
+    if ($ReplaceOwned) {
+        $owned = $key.GetValue("Owned$Tool")
+        $target = if ($Tool -eq 'MAFFT') { Join-Path $toolsRoot 'MAFFT-7.526' } else { Join-Path $installRoot 'bin' }
+        if ($owned -ne $target -or ($ready -and $directory -ne $target)) {
+            throw 'The installed copy is not one that this Kleiotide version can reinstall.'
+        }
+        $directory = $target
+        $ready = $false
+    }
     if (!$ready) {
         Assert-OrdinaryPath $toolsRoot $ProgramFiles64
         [void][IO.Directory]::CreateDirectory($toolsRoot)
@@ -76,10 +86,12 @@ try {
             [IO.Compression.ZipFile]::ExtractToDirectory($download, $stage)
             $extracted = Join-Path $stage 'mafft-win'
             if (!(Test-MafftSuite $extracted)) { throw 'The archive has an incomplete MAFFT installation.' }
+            if ($ReplaceOwned) { & $ReplaceOwned -Tool $Tool -ProgramFiles64 $ProgramFiles64 }
             Publish-MafftDirectory $extracted $directory $ProgramFiles64
         } else {
             Write-Output 'Running the NCBI BLAST+ installer...'
             # NSIS requires /D= as its final, unquoted argument, even for paths with spaces.
+            if ($ReplaceOwned) { & $ReplaceOwned -Tool $Tool -ProgramFiles64 $ProgramFiles64 }
             $result = Start-Process -FilePath $download -ArgumentList "/S /D=$installRoot" -WorkingDirectory $stage -PassThru -Wait
             if ($result.ExitCode -ne 0) { throw "NCBI installer returned $($result.ExitCode)." }
             if (!(Test-BlastSuite $directory)) { throw "Could not find the six BLAST+ tools in $directory." }

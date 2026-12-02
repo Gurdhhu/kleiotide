@@ -165,7 +165,7 @@ public:
     void reorder_partitions(const std::vector<PartitionId>& ordered);
     void delete_partitions(const std::vector<PartitionId>& removed);
     void clear_partitions();
-    void adopt_partition_layout(const Document& source);
+    void adopt_partition_layout(const Document& source,const std::vector<SequenceId>& excluded={});
     void apply_partition(PartitionId id, const Document& source, bool keepWidth=false);
     void add_partition_records(PartitionId id,std::vector<Record> records,std::size_t position,bool fillMissing=false);
     void replace_in_partition(PartitionId,const Replacement&);
@@ -252,6 +252,7 @@ private:
         std::uint64_t after = 0;
         std::size_t cost = 0;
         std::uint64_t contentBefore = 0, contentAfter = 0;
+        std::optional<ResidueLocation> undoLocation, redoLocation;
     };
     static std::optional<ResidueLocation> residue_location(const Command&,bool forward);
     std::vector<Sequence> make_rows(std::vector<Record> records,const std::vector<SequenceGroup>* catalog=nullptr);

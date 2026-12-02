@@ -121,6 +121,16 @@ void AlignmentView::refresh() {
     viewport()->update();
     if (viewport_changed) viewport_changed();
 }
+std::optional<PartitionId> AlignmentView::caret_partition() const {
+    if (!document_ || document_->partitions().empty()) return {};
+    if (const auto position=caret()) {
+        auto column=position->second;
+        if (column==document_->columns() && column) --column;
+        return document_->partition_at(column);
+    }
+    if (fragment_ && !fragment_crosses_partitions()) return document_->partition_at(fragment_->start);
+    return {};
+}
 void AlignmentView::reveal_residues(const Document::ResidueLocation& location) {
     if(!document_)return;
     const auto& rows=document_->rows();
@@ -163,7 +173,7 @@ void AlignmentView::update_metrics() {
     rowHeight_ = std::max(12, metrics.height() + 4);
     auto rulerFont=font();rulerFont.setPointSize(std::max(6,font().pointSize()-2));
     const auto fontHeight=QFontMetrics(rulerFont,viewport()).height();
-    partitionLabelHeight_=document_&&!document_->partitions().empty()?2*(fontHeight+3):0;
+    partitionLabelHeight_=document_&&!document_->partitions().empty()?fontHeight+2:0;
     rulerHeight_=partitionLabelHeight_+std::max(rowHeight_,fontHeight+11)+(codonRuler_?16:0);
 }
 void AlignmentView::changeEvent(QEvent* event) {
@@ -547,9 +557,7 @@ void AlignmentView::paintEvent(QPaintEvent* event) {
         p.save();
         p.setClipRect(nameWidth_,0,viewport()->width()-nameWidth_,viewport()->height());
         p.setFont(rulerFont);
-        const QFontMetrics metrics(rulerFont,viewport());
-        const int labelRow=partitionLabelHeight_/2;
-        int fixedLabelEnd=nameWidth_;
+        const auto active=caret_partition();
         std::size_t start=0;
         for (const auto& part : document_->partitions()) {
             const auto end=start+part.width;
@@ -560,17 +568,20 @@ void AlignmentView::paintEvent(QPaintEvent* event) {
                     p.setPen(QPen(Qt::white,4));p.drawLine(x,partitionLabelHeight_,x,viewport()->height());
                     p.setPen(QPen(QColor(29,78,108),2));p.drawLine(x,partitionLabelHeight_,x,viewport()->height());
                 }
-                const bool pinned=left==firstCol;
-                const int right=pinned ? std::min(viewport()->width(),x+320) :
-                    std::min(viewport()->width(),x+static_cast<int>(std::min(end,columnEnd)-left)*cellWidth_);
-                const auto title=metrics.elidedText(utf8(part.name),Qt::ElideRight,std::max(0,right-x-9));
+                const int right=std::min(viewport()->width(),x+static_cast<int>(std::min(end,columnEnd)-left)*cellWidth_);
+                auto font=rulerFont;
+                font.setBold(active==part.id);
+                p.setFont(font);
+                const QFontMetrics badgeMetrics(font,viewport());
+                const auto name=utf8(part.name);
+                auto title=badgeMetrics.elidedText(name,Qt::ElideRight,std::max(0,right-x-6));
+                if (title.isEmpty() && left==firstCol && right>x+badgeMetrics.horizontalAdvance(name.left(1))+4)
+                    title=name.left(1);
                 if (!title.isEmpty()) {
-                    // Give nearby boundaries a second lane when their labels would cover the pinned name.
-                    const int y=!pinned&&x<fixedLabelEnd?labelRow+1:1;
-                    const QRect pill(x+3,y,metrics.horizontalAdvance(title)+5,labelRow-2);
-                    p.fillRect(pill,QColor(219,233,242));
-                    p.setPen(QColor(29,78,108));p.drawText(pill.adjusted(3,0,0,0),Qt::AlignVCenter,title);
-                    if (pinned) fixedLabelEnd=pill.right()+1;
+                    const QRect badge(x+2,1,badgeMetrics.horizontalAdvance(title)+4,partitionLabelHeight_-2);
+                    p.fillRect(badge,active==part.id?QColor(29,78,108):QColor(219,233,242));
+                    p.setPen(active==part.id?Qt::white:QColor(29,78,108));
+                    p.drawText(badge.adjusted(2,0,0,0),Qt::AlignVCenter,title);
                 }
             }
             start=end;
@@ -630,6 +641,7 @@ void AlignmentView::select_fragment(Fragment fragment) {
         if (fromName&&selection_changed) selection_changed();
         return;
     }
+    const auto activeBefore=caret_partition();
     const auto before=selection_paint_regions();const bool wasBlue=fragment_?blue_fragment():caretId_.has_value();
     fragment_ = std::move(fragment); insertionBoundary_=false; sync_fragment_caret();
     const auto after=selection_paint_regions();
@@ -637,6 +649,7 @@ void AlignmentView::select_fragment(Fragment fragment) {
     // every row outline, since old borders can become interior pixels.
     const auto dirty=(wasBlue==blue_fragment()?before.first.xored(after.first):(before.first|after.first))|before.second|after.second;
     if(!dirty.isEmpty())viewport()->update(dirty);
+    if (activeBefore!=caret_partition()) viewport()->update(0,0,viewport()->width(),partitionLabelHeight_);
     if (selection_changed) selection_changed();
 }
 std::pair<QRegion,QRegion> AlignmentView::selection_paint_regions() const {

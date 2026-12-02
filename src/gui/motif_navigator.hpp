@@ -6,7 +6,6 @@
 #include <memory>
 class QLineEdit;
 class QCheckBox;
-class QComboBox;
 class QLabel;
 class QPushButton;
 namespace kleiotide {
@@ -42,7 +41,7 @@ private:
     bool available_=true,searching_=false,dirty_=true;
     QLineEdit* query_=nullptr;
     QCheckBox *ignoreGaps_=nullptr,*reverse_=nullptr,*compatible_=nullptr,*wrap_=nullptr,*regex_=nullptr,*excludeNOnly_=nullptr;
-    QComboBox* scope_=nullptr;
+    QCheckBox* scope_=nullptr;
     QLabel* result_=nullptr;
     QLabel* counts_=nullptr;
     QPushButton *find_=nullptr,*previous_=nullptr,*cancel_=nullptr;

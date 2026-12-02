@@ -1,4 +1,5 @@
 #include "gui/main_window.hpp"
+#include "gui/dependency_manager.hpp"
 #include "gui/open_requests.hpp"
 #include "core/version.hpp"
 
@@ -9,9 +10,16 @@
 #include <QPointer>
 #include <QMessageBox>
 #include <QTimer>
+#include <string_view>
 
 
 int main(int argc, char** argv) {
+#ifdef Q_OS_WIN
+    if (argc==4 && std::string_view(argv[1])=="--manage-dependency") {
+        QCoreApplication app(argc,argv);
+        return kleiotide::run_dependency_helper(app.arguments()[2],app.arguments()[3]);
+    }
+#endif
     QApplication app(argc, argv);
     kleiotide::OpenRequests requests;
     app.installEventFilter(&requests);

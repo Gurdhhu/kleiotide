@@ -319,7 +319,11 @@ void Document::clear_partitions() {
 }
 
 
-void Document::adopt_partition_layout(const Document& source) {
+void Document::adopt_partition_layout(const Document& source,const std::vector<SequenceId>& excluded) {
+    const std::unordered_set<SequenceId> removed(excluded.begin(),excluded.end());
+    for (const auto id:removed) (void)sequence(id);
+    if (!removed.empty() && source.rows_.size()!=rows_.size())
+        throw std::invalid_argument("Cannot add and exclude samples in the same partition operation.");
     if (source.rows_.size()<rows_.size()) throw std::invalid_argument("Partition operations must retain all samples.");
     validate_partitions(source.partitions_);
     Command command;
@@ -328,6 +332,7 @@ void Document::adopt_partition_layout(const Document& source) {
     if (translation_!=source.translation_) command.edits.emplace_back(TranslationPatch{source.translation_});
     std::size_t planned=0;
     for (const auto& row : rows_) {
+        if (removed.contains(row.id)) continue;
         const auto& delta=source.sequence(row.id);
         if (row.kind!=delta.kind) throw std::invalid_argument("Partition operations must retain row types.");
         const auto& before=row.symbols.text();
@@ -355,6 +360,18 @@ void Document::adopt_partition_layout(const Document& source) {
         }
         command.edits.emplace_back(RowSplice{index,0,count,{},std::move(added)});
     }
+    for (auto end=rows_.size();end>0;) {
+        if (!removed.contains(rows_[end-1].id)) { --end;continue; }
+        const auto last=end;
+        while (end && removed.contains(rows_[end-1].id)) {
+            const auto& row=rows_[--end];
+            command.cost+=sizeof(Sequence)+row.name.size()+row.symbols.size()+
+                trace_storage_bytes(row.trace)+protein_storage_bytes(row.protein)+row.cellMarks.size()*sizeof(CellRange);
+            for (const auto& span:row.traceSpans) command.cost+=sizeof(TraceSpan)+trace_storage_bytes(span.link);
+        }
+        command.cost+=sizeof(RowSplice);
+        command.edits.emplace_back(RowSplice{end,last-end,0,{},{}});
+    }
     if (!command.edits.empty()) execute(std::move(command));
     nextSequenceId_=std::max(nextSequenceId_,source.nextSequenceId_);
 }
@@ -376,6 +393,15 @@ void Document::apply_partition(PartitionId id, const Document& source, bool keep
     validate_partitions(parts);
     Command command;
     command.cost=sizeof(Command);
+    if (!source.undo_.empty()) {
+        const auto location=[&](bool forward) {
+            auto result=residue_location(source.undo_.back(),forward);
+            if (result) result->start+=range.start;
+            return result;
+        };
+        command.undoLocation=location(false);
+        command.redoLocation=location(true);
+    }
     if (parts!=partitions_) command.edits.emplace_back(PartitionPatch{std::move(parts)});
     std::size_t planned=0;
     const auto update=[&](const Sequence& row,const Sequence* local) {

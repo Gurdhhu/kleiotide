@@ -483,7 +483,6 @@ std::int64_t Document::slide_distance(const std::vector<SequenceId>& ids, std::s
     if (const auto id=partition_for_edit(start,width)) {
         const auto range=partition_range(*id);
         left=range.start;
-        if (requested>0) return std::min<std::int64_t>(requested,range.start+range.width-start-width);
     }
     if (requested > 0) {
         const auto distance = static_cast<std::uint64_t>(requested);
@@ -509,6 +508,13 @@ std::int64_t Document::slide(const std::vector<SequenceId>& ids, std::size_t sta
         const auto range=partition_range(id);
         auto local=slice_columns(range,partition_translation(id),&ids);
         local.slide(ids,start-range.start,width,moved);
+        if (!local.undo_.empty()) {
+            const auto localStart=start-range.start;
+            const auto target=moved<0 ? localStart-static_cast<std::size_t>(-moved) :
+                localStart+static_cast<std::size_t>(moved);
+            local.undo_.back().undoLocation=ResidueLocation{ids.front(),localStart,width};
+            local.undo_.back().redoLocation=ResidueLocation{ids.front(),target,width};
+        }
         apply_partition(id,local,true);
         return moved;
     }
@@ -983,6 +989,7 @@ void Document::execute(Command command) {
     trim_history();
 }
 std::optional<Document::ResidueLocation> Document::residue_location(const Command& command,bool forward) {
+    if (const auto& location=forward?command.redoLocation:command.undoLocation) return location;
     for(const auto& edit:command.edits)if(const auto* patch=std::get_if<TextPatch>(&edit)){
         const auto& destination=forward?patch->after:patch->before;
         const auto& other=forward?patch->before:patch->after;

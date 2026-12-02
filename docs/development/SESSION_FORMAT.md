@@ -1,6 +1,6 @@
 # Native session format (.kleio)
 
-Kleiotide 0.31.1 reads **formats 1–8**. It writes format 8 for partitions or independent trace spans, format 7 when a whole-row trace needs explicit base-edit history, and format 6 otherwise. Format 6 stores manual trace positions and requires Kleiotide 0.29.8 or later. Loading older formats preserves their recorded mappings and migrates missing metadata; it does not automatically relink traces. Undo/Redo history is not serialized: reopening creates a new editing baseline.
+Kleiotide 0.31.2 reads **formats 1–8**. It writes format 8 for partitions or independent trace spans, format 7 when a whole-row trace needs explicit base-edit history, and format 6 otherwise. Format 6 stores manual trace positions and requires Kleiotide 0.29.8 or later. Loading older formats preserves their recorded mappings and migrates missing metadata; it does not automatically relink traces. Undo/Redo history is not serialized: reopening creates a new editing baseline.
 
 Sessions embed names, typed rows, aligned symbols, stable IDs/order, groups, translation metadata, analyzed chromatogram channels, original calls/positions/quality and current sequence-to-trace mappings. Original AB1 paths are provenance labels: the files are not required on reopening. Raw instrument channels and unrelated vendor tags are not embedded. Source AB1 files are never modified.
 

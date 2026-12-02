@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.31.2 — testing
+
+- Highlight the active partition in a compact alignment header and in the overview. Moving a block past its partition’s right edge adds open gap columns and shifts downstream partitions. Undo and Redo reveal the edited row and columns.
+- Both partition dialogs show known-data coverage bars, missingness and shared-sample groups. Filter with a minimum of one partition to retain single-locus samples and omit empty ones. Copy the coverage matrix or save it and its diagnostics as XLSX, TSV or CSV.
+- Omit missing-only rows from AB1 linking and choose partitions before confirming trace removal.
+- Add Settings to the toolbar, place the translation toggle next to motif search, put identity dots beside the display controls, and add an unchecked motif scope checkbox.
+- Add Help → Manage dependencies for MAFFT and BLAST+. Windows uses verified installer versions and recognizes setup-owned copies. Debian and macOS integrate with APT or Homebrew where available.
+
 ## 0.31.1 — testing
 
 - Concatenation expands native partitions into editable input rows, reports overall missingness and warns about unmatched partitions or duplicate keys. The optional coverage filter keeps samples present in enough partitions, and the coverage table starts collapsed.

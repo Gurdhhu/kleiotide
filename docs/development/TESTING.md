@@ -11,6 +11,15 @@ ctest --test-dir build -C Release --output-on-failure
 
 On Windows the script tools/windows/validate.ps1 can configure/build/test with a specified QtRoot. GUI tests use disposable data and loopback HTTP, never NCBI. Optional installed BLAST+ validation sets KLEIOTIDE_TEST_REAL_BLAST=1 before running kleiotide_local_blast_check. Use isolated test preferences and synthetic/public inputs for external-tool tests.
 
+## 0.31.2 focused acceptance
+
+1. Move the caret between partitions, including with the arrow keys while scrolling horizontally. Compare the active badge above the ruler with the overview. The compact header should use a single partition-name row.
+2. Drag a sequence block adjacent to a partition boundary two or more columns to the right. Check the full shift, new open gaps on unselected rows, and unchanged downstream residues, traces and marks. Repeat with an open gap before the boundary. Repeat on an edited row far below the first row. Undo and Redo must reveal the edited rows and columns.
+3. In Concatenate alignments and Manage partitions, use a small fixture with short, all-gap and N-only segments and some single-locus samples. Check blue bar fractions, gray Absent cells, missingness, occupancy counts and disconnected groups. Test minima of 1 and 2. Copy the matrix, save XLSX/TSV/CSV, and verify Apply and Undo restore layout and filtered rows together.
+4. Link AB1 to a mixture of ordinary and missing-only nucleotide sequences, both with and without partitions. Missing-only rows should never appear. With linked traces in two partitions, open Delete trace and verify the partition window appears before confirmation. Try Cancel and then remove from only one partition.
+5. Check the toolbar ordering and tooltips, the Settings action, and the unchecked Limit to selected sequences box. With the box checked, changing the selected names should restart the search at the first new match.
+6. On Windows, open Help → Manage dependencies for a fresh optional-tool install and for a copy registered by a previous Kleiotide installer. Verify UAC cancellation, successful installation, discovery, reinstall and removal. Current and prior setups use the same verified versions, so Update reports that the bundled version is current. Check that external copies remain outside Kleiotide’s ownership. On a disposable Debian 13 or macOS system, test APT or Homebrew install, reinstall, upgrade and removal when applicable. Test refusal to remove an existing system package that Kleiotide did not install.
+
 ## 0.31.1 focused acceptance
 
 1. Open Concatenate alignments and drag in FASTA files in separate batches. Check the drop highlight and that the sample table updates each time. Add a partitioned .kleio file, then rename and reorder its individual partitions. Cancel Clear all once, then confirm it with disposable inputs.

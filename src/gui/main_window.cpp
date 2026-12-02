@@ -1,9 +1,11 @@
+#include "core/concatenation.hpp"
 #include "gui/menu_shortcuts.hpp"
 #include "gui/file_output.hpp"
 #include "core/version.hpp"
 #include "gui/update_check.hpp"
 #include "gui/site_highlighter.hpp"
 #include "gui/main_window.hpp"
+#include "gui/dependency_manager.hpp"
 #include "gui/spart.hpp"
 #include "gui/local_blast.hpp"
 #include "gui/app_settings.hpp"
@@ -157,6 +159,18 @@ QIcon view_icon(int kind,ResiduePalette palette=ResiduePalette::Classic,const Cu
             auto f=QFontDatabase::systemFont(QFontDatabase::FixedFont);f.setPixelSize(8);f.setBold(true);p.setFont(f);
             const auto colors=palette_colors(palette,custom);for(int i=0;i<3;++i){p.setPen(colors[i]);p.drawText(QRect(i*5,8,6,11),Qt::AlignCenter,QString(QChar::fromLatin1("ACG"[i])));}
             p.setPen(QPen(QColor(25,65,105),1.8));p.setBrush(QColor(230,245,255,100));p.drawEllipse(QRectF(3,1,10,10));p.drawLine(QPointF(12,10),QPointF(18,17));
+        } else if(kind==7) {
+            // Screwdriver and open-ended wrench.
+            p.setPen(QPen(QColor("#40566d"),1.8,Qt::SolidLine,Qt::RoundCap));
+            p.drawLine(QPointF(5.5,5.5),QPointF(15.8,16));
+            p.setPen(QPen(QColor("#286394"),3.6,Qt::SolidLine,Qt::RoundCap));
+            p.drawLine(QPointF(2.8,2.8),QPointF(6.6,6.6));
+            p.setPen(Qt::NoPen);p.setBrush(QColor("#536174"));
+            QPainterPath wrench;wrench.moveTo(2,15);wrench.lineTo(12,5);wrench.lineTo(12,3);
+            wrench.lineTo(15,1);wrench.lineTo(14.5,4);wrench.lineTo(16.5,5.5);wrench.lineTo(19,4);
+            wrench.lineTo(18.5,7);wrench.lineTo(16,8.5);wrench.lineTo(14,8.2);
+            wrench.lineTo(5,18);wrench.quadTo(2,20,1.5,17);wrench.closeSubpath();
+            p.drawPath(wrench);
         } else if(kind==3){auto font=QFontDatabase::systemFont(QFontDatabase::FixedFont);font.setPixelSize(14);font.setBold(true);p.setFont(font);p.setPen(Qt::black);p.drawText(QRect(0,0,20,20),Qt::AlignCenter,"Aa");
         } else {const auto colors=palette_colors(palette,custom);for(int i=0;i<4;++i){const QRectF rect(1+(i%2)*9,1+(i/2)*9,8,8);p.fillRect(rect,colors[static_cast<std::size_t>(i)]);
                 if(kind==4){auto font=QFontDatabase::systemFont(QFontDatabase::FixedFont);font.setPixelSize(7);font.setBold(true);p.setFont(font);p.setPen(black_or_white(colors[static_cast<std::size_t>(i)]));p.drawText(rect,Qt::AlignCenter,QString(QChar::fromLatin1("ACGT"[i])));}}}
@@ -391,6 +405,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), document_(std::ma
             apply_appearance(p);update_state();
         });
     });settingsAction->setObjectName("appSettingsAction");
+    settingsAction->setIcon(view_icon(7));
+    settingsAction->setToolTip("Open Kleiotide settings");
     file->addSeparator();
     QList<QAction*> recent;
     for(int index=0;index<4;++index){
@@ -643,6 +659,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), document_(std::ma
     for(int i=0;i<4;++i){auto* command=action(statistics,QString::fromUtf8(distanceLabels[i]),{},[this,i]{show_distances(i);});command->setObjectName(distanceIds[i]);}
     auto* view = menuBar()->addMenu("&View");
     auto* motifToggle=motifDock_->toggleViewAction();
+    motifToggle->setObjectName("motifSearchToggle");
     motifToggle->setText("Motif search");motifToggle->setIcon(view_icon(6));
     motifToggle->setToolTip("Show or hide motif search (Ctrl+Shift+F)");
     auto* overviewToggle=overviewDock->toggleViewAction();overviewToggle->setObjectName("alignmentOverviewView");
@@ -653,7 +670,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), document_(std::ma
     dots->setObjectName("identityDots");
     dots->setCheckable(true);
     dots->setIcon(view_icon(0));
-    dots->setToolTip("Show case-insensitive exact residue matches to the current top row as dots when both rows have the same sequence type. Gaps, masks and the top row keep their symbols. Copying and saving retain actual letters.");
+    dots->setToolTip("Toggle plotting exact residue matches to top row sequence as dots");
     connect(dots, &QAction::toggled, this, [this](bool enabled) { view_->set_identity_dots(enabled); });
     auto* display=view->addMenu("Residue display");auto* displayGroup=new QActionGroup(this);
     const char* displayLabels[]={"Colored residue letters","Monochrome residues","Colored residue backgrounds"};
@@ -723,13 +740,15 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), document_(std::ma
         pair.second->setToolTip(pair.first->toolTip());pair.first->setDefaultAction(pair.second);
     }
     toolbar->addSeparator();
-    for(auto* toggle:{dots,traceToggle,overviewToggle,motifToggle}) {
+    for(auto* toggle:{traceToggle,overviewToggle,motifToggle}) {
         toolbar->addAction(toggle);
         if(auto* button=qobject_cast<QToolButton*>(toolbar->widgetForAction(toggle)))button->setAccessibleName(toggle->text());
     }
-    toolbar->addSeparator();
+    auto* displaySeparator=toolbar->addSeparator();displaySeparator->setObjectName("alignmentViewSeparator");
+    toolbar->addAction(dots);
     for(const auto& id:{"monochrome","backgrounds"}){auto* option=findChild<QAction*>("residueDisplay."+QString::fromLatin1(id));toolbar->addAction(option);if(auto* button=qobject_cast<QToolButton*>(toolbar->widgetForAction(option)))button->setAccessibleName(option->text());}
     auto* paletteButton=new QToolButton(toolbar);paletteButton->setObjectName("residuePaletteButton");paletteButton->setAccessibleName("Residue palette");paletteButton->setIconSize(QSize(20,20));paletteButton->setMenu(paletteMenu);paletteButton->setPopupMode(QToolButton::InstantPopup);toolbar->addWidget(paletteButton);
+    toolbar->addSeparator();toolbar->addAction(settingsAction);
     auto* stretch=new QWidget(toolbar);stretch->setObjectName("editingToolbarStretch");stretch->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Preferred);auto* stretchAction=toolbar->addWidget(stretch);stretchAction->setObjectName("editingToolbarStretchAction");
     auto* sizeToolbar=addToolBar("Alignment size");sizeToolbar->setObjectName("alignmentSizeToolbar");sizeToolbar->setMovable(false);sizeToolbar->setFloatable(false);sizeToolbar->toggleViewAction()->setVisible(false);sizeToolbar->setSizePolicy(QSizePolicy::Fixed,QSizePolicy::Fixed);
     auto* sizeLabel=new QLabel(sizeToolbar);sizeLabel->setObjectName("alignmentSize");sizeLabel->setAlignment(Qt::AlignRight|Qt::AlignVCenter);sizeLabel->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Preferred);sizeLabel->setContentsMargins(8,0,8,0);sizeLabel->setTextFormat(Qt::PlainText);sizeLabel->setToolTip("Total sequences (including masks and proteins) and alignment columns. Independent of name and residue selections.");sizeToolbar->addWidget(sizeLabel);
@@ -741,6 +760,11 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), document_(std::ma
         check_for_updates(this,[this](const QString& installer){install_windows_update(installer);});
     });
     updates->setObjectName("checkForUpdates");
+    auto* dependencies=help->addMenu("Manage dependencies");
+    for (const auto& tool:{QString("MAFFT"),QString("BLAST+")}) {
+        auto* manage=action(dependencies,tool+"…",{},[this,tool]{manage_dependency(this,tool=="MAFFT");});
+        manage->setObjectName(tool=="MAFFT"?"manageMafft":"manageBlast");
+    }
     auto* about = help->addAction("About Kleiotide");
     about->setObjectName("aboutKleiotide");
     connect(about, &QAction::triggered, this, [this] {
@@ -1221,21 +1245,27 @@ void MainWindow::link_traces() {
     const auto rowScope=QInputDialog::getItem(this,"Link trace (AB1)","Sequences to include",
         {"Selected nucleotide sequences","All nucleotide sequences without traces"},selected.empty()?1:0,false,&ok);
     if (!ok) return;
+    bool eligible=false;
     const bool changed=apply_trace_operation("Choose trace partitions",[&](std::shared_ptr<Document> source,const QString& partition) {
         std::vector<SequenceId> ids;
         for (const auto& row : source->rows()) if (row.kind==RowKind::Nucleotide &&
-            (rowScope.startsWith("All") ? !row.trace && row.traceSpans.empty() :
+            known_site_count(row.symbols.text(),row.kind) && (rowScope.startsWith("All") ? !row.trace && row.traceSpans.empty() :
                 std::find(selected.begin(),selected.end(),row.id)!=selected.end())) ids.push_back(row.id);
         if (ids.empty()) return false;
+        eligible=true;
         return link_trace_dialog(source,ids,this,partition);
     },partitions);
     if (changed) { view_->refresh();update_state();traceDock_->show(); }
+    else if (!eligible) QMessageBox::information(this,"Link trace (AB1)",
+        "No eligible nucleotide sequences with known data were found in the chosen scope.");
 }
 void MainWindow::delete_traces() {
     if (busy_) return;
     const auto ids=view_->selected_ids();
     if (ids.empty()) { QMessageBox::information(this,"Delete trace","Select sequence names first.");return; }
-    if (QMessageBox::question(this,"Delete trace links?","Remove the selected trace links from the session?",QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes) return;
+    const auto partitions=choose_partition_scope(this,*document_,"Choose trace partitions");
+    if (!partitions) return;
+    if (QMessageBox::question(this,"Delete trace links?","Remove the selected trace links from the chosen scope?",QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes) return;
     if (apply_trace_operation("Choose trace partitions",[&](std::shared_ptr<Document> source,const QString&) {
         std::vector<std::pair<SequenceId,std::shared_ptr<const TraceLink>>> links;
         bool changed=false;
@@ -1247,7 +1277,7 @@ void MainWindow::delete_traces() {
         }
         if (!links.empty()) { apply_trace_links(*source,links);changed=true; }
         return changed;
-    })) { view_->refresh();update_state(); }
+    },partitions)) { view_->refresh();update_state(); }
 }
 void MainWindow::search_blast(bool protein,bool local) {
     if (busy_) return;

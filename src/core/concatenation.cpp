@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <limits>
+#include <numeric>
 #include <stdexcept>
 #include <unordered_map>
 #include <unordered_set>
@@ -14,18 +15,70 @@ struct Coverage {
     std::size_t knownSites;
 };
 
-Coverage coverage(const Sequence& row) {
+Coverage coverage(std::string_view text,RowKind molecule) {
     bool unknown=false;
     std::size_t known=0;
-    for (auto c : row.symbols.text()) {
+    for (auto c : text) {
         if (is_gap(c)) continue;
         c=static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-        const bool missing=c=='?' || (row.kind==RowKind::Nucleotide ? c=='N' :
+        const bool missing=c=='?' || (molecule==RowKind::Nucleotide ? c=='N' :
             c=='X' || c=='*' || c=='U' || c=='O');
         if (missing) unknown=true;
         else ++known;
     }
     return {known?SampleCoverage::Data:unknown?SampleCoverage::Unknown:SampleCoverage::Gaps,known};
+}
+
+std::size_t data_partitions(const ConcatenationSample& sample) {
+    return static_cast<std::size_t>(std::count_if(sample.knownSites.begin(),sample.knownSites.end(),
+                                                  [](auto count){return count!=0;}));
+}
+
+void summarize_coverage(ConcatenationPreview& result,std::size_t minimum) {
+    const auto count=result.partitions.size();
+    result.filteredSamples=std::erase_if(result.samples,[&](const auto& sample) {
+        return data_partitions(sample)<minimum;
+    });
+    result.occupancy.resize(count+1);
+    result.hasSharedData.resize(count);
+    result.samplesWithData.resize(count);
+    result.connectedGroup.resize(count);
+    result.partitionMissingPercent.resize(count);
+    std::vector<long double> knownByPartition(count);
+    std::vector<std::size_t> parent(count);
+    std::iota(parent.begin(),parent.end(),0);
+    const auto root=[&](std::size_t index) {
+        while (parent[index]!=index) {
+            parent[index]=parent[parent[index]];
+            index=parent[index];
+        }
+        return index;
+    };
+    for (const auto& sample:result.samples) {
+        const auto occupied=data_partitions(sample);
+        ++result.occupancy[occupied];
+        std::optional<std::size_t> first;
+        for (std::size_t i=0;i<count;++i) if (const auto known=sample.knownSites[i]) {
+            ++result.samplesWithData[i];
+            knownByPartition[i]+=known;
+            result.hasSharedData[i]=result.hasSharedData[i] || occupied>=2;
+            if (first) parent[root(i)]=root(*first);
+            else first=i;
+        }
+    }
+    const auto n=result.samples.size();
+    const auto missing=[](long double known,long double total) {
+        return total?static_cast<double>(100*(total-known)/total):0;
+    };
+    const auto known=std::accumulate(knownByPartition.begin(),knownByPartition.end(),0.0L);
+    result.missingPercent=missing(known,static_cast<long double>(result.width)*n);
+    std::unordered_map<std::size_t,std::size_t> group;
+    for (std::size_t i=0;i<count;++i) {
+        if (result.samplesWithData[i])
+            result.connectedGroup[i]=group.try_emplace(root(i),group.size()+1).first->second;
+        result.partitionMissingPercent[i]=missing(knownByPartition[i],static_cast<long double>(result.partitions[i].width)*n);
+    }
+    result.connectedGroups=group.size();
 }
 
 void validate_sample(std::string_view name) {
@@ -53,8 +106,6 @@ ConcatenationPreview preview_concatenation(
     if (minimumPartitionsWithData>inputs.size()) throw std::invalid_argument("The minimum exceeds the number of partitions.");
     ConcatenationPreview result;
     result.molecule=molecule;
-    result.occupancy.resize(inputs.size()+1);
-    result.hasSharedData.resize(inputs.size());
     std::unordered_set<std::string> names,partitionNames;
     std::unordered_map<std::string,std::size_t> sampleIndices;
     std::vector<std::unordered_map<std::string,SequenceId>> sourceNames(inputs.size());
@@ -64,7 +115,7 @@ ConcatenationPreview preview_concatenation(
             if (row.size()!=inputs.size()+1) throw std::invalid_argument("A mapping row has the wrong number of fields.");
             validate_sample(row.front());
             if (!names.insert(row.front()).second) throw std::invalid_argument("Duplicate output sample: "+row.front());
-            result.samples.push_back({row.front(),std::vector<SequenceId>(inputs.size()),std::vector<SampleCoverage>(inputs.size())});
+            result.samples.push_back({row.front(),std::vector<SequenceId>(inputs.size()),std::vector<SampleCoverage>(inputs.size()),std::vector<std::size_t>(inputs.size())});
         }
     }
     for (std::size_t i=0;i<inputs.size();++i) {
@@ -80,7 +131,7 @@ ConcatenationPreview preview_concatenation(
         for (const auto& row : input.document->rows()) {
             if (row.kind!=molecule) continue;
             width=std::max(width,row.symbols.size());minimum=std::min(minimum,row.symbols.size());
-            sourceCoverage[i].emplace(row.id,coverage(row));
+            sourceCoverage[i].emplace(row.id,coverage(row.symbols.text(),row.kind));
             const auto key=identifier?identifier(i,row.name):row.name;
             if (key.empty()) throw std::invalid_argument(input.name+": no identifier in “"+row.name+"”.");
             const auto [at,unique]=sourceNames[i].emplace(key,row.id);
@@ -92,11 +143,13 @@ ConcatenationPreview preview_concatenation(
                 const auto [index,added]=sampleIndices.emplace(key,result.samples.size());
                 if (added) {
                     validate_sample(key);
-                    result.samples.push_back({key,std::vector<SequenceId>(inputs.size()),std::vector<SampleCoverage>(inputs.size())});
+                    result.samples.push_back({key,std::vector<SequenceId>(inputs.size()),std::vector<SampleCoverage>(inputs.size()),std::vector<std::size_t>(inputs.size())});
                 }
                 auto& sample=result.samples[index->second];
                 sample.sources[i]=row.id;
-                sample.coverage[i]=sourceCoverage[i].at(row.id).status;
+                const auto& sites=sourceCoverage[i].at(row.id);
+                sample.coverage[i]=sites.status;
+                sample.knownSites[i]=sites.knownSites;
             }
         }
         if (!width) throw std::invalid_argument(input.name+": no eligible sequences with a nonzero width.");
@@ -121,30 +174,43 @@ ConcatenationPreview preview_concatenation(
             if (!id) throw std::invalid_argument(input.name+": mapping row "+std::to_string(j+1)+" has a missing or ambiguous source name “"+name+"”.");
             if (!used.insert(id).second) throw std::invalid_argument(input.name+": a source sequence is assigned to more than one sample.");
             result.samples[j].sources[i]=id;
-            result.samples[j].coverage[i]=sourceCoverage[i].at(id).status;
+            const auto& sites=sourceCoverage[i].at(id);
+            result.samples[j].coverage[i]=sites.status;
+            result.samples[j].knownSites[i]=sites.knownSites;
         }
         result.unmapped[i]=sourceCoverage[i].size()-used.size();
     }
     if (result.samples.empty()) throw std::invalid_argument("The selected matching method produced no samples.");
-    const auto data_count=[](const ConcatenationSample& sample) {
-        return static_cast<std::size_t>(std::count(sample.coverage.begin(),sample.coverage.end(),SampleCoverage::Data));
-    };
-    result.filteredSamples=std::erase_if(result.samples,[&](const auto& sample) {
-        return data_count(sample)<minimumPartitionsWithData;
-    });
-    long double knownSites=0;
-    for (const auto& sample : result.samples) {
-        const auto occupied=data_count(sample);
-        ++result.occupancy[occupied];
-        for (std::size_t i=0;i<inputs.size();++i) if (sample.coverage[i]==SampleCoverage::Data) {
-            knownSites+=sourceCoverage[i].at(sample.sources[i]).knownSites;
-            if (occupied>=2) result.hasSharedData[i]=true;
+    summarize_coverage(result,minimumPartitionsWithData);
+    return result;
+}
+
+std::size_t known_site_count(std::string_view text,RowKind molecule) {
+    return coverage(text,molecule).knownSites;
+}
+
+ConcatenationPreview preview_partition_coverage(const Document& document,std::size_t minimum,
+                                                std::vector<SequenceId>* excludedRows) {
+    ConcatenationPreview result;
+    result.partitions=document.partitions();
+    result.width=document.columns();
+    if (excludedRows) excludedRows->clear();
+    if (result.partitions.empty()) return result;
+    for (const auto& row:document.rows()) {
+        if (row.kind==RowKind::Mask) continue;
+        ConcatenationSample sample;
+        sample.name=row.name;
+        std::size_t start=0;
+        for (const auto& part:result.partitions) {
+            const auto sites=coverage(std::string_view(row.symbols.text()).substr(start,part.width),row.kind);
+            sample.knownSites.push_back(sites.knownSites);
+            sample.coverage.push_back(sites.status);
+            start+=part.width;
         }
+        if (excludedRows && data_partitions(sample)<minimum) excludedRows->push_back(row.id);
+        result.samples.push_back(std::move(sample));
     }
-    if (!result.samples.empty()) {
-        const long double sites=static_cast<long double>(result.width)*result.samples.size();
-        result.missingPercent=static_cast<double>(100*(sites-knownSites)/sites);
-    }
+    summarize_coverage(result,minimum);
     return result;
 }
 

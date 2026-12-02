@@ -4,6 +4,7 @@
 #include "core/session.hpp"
 #include "core/translation.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <sstream>
@@ -70,6 +71,13 @@ int main() try {
     disconnected.load({{"ITS_A suffix","NN?"},{"ITS_B suffix","~~~"},{"unshared","TAG"}});
     const auto isolated=preview_concatenation({{"ITS",&its},{"Ragged",&disconnected}},RowKind::Nucleotide);
     require(isolated.hasSharedData==std::vector<bool>{false,false},"Unknown-only and gap-only rows cannot connect partitions.");
+    require(isolated.connectedGroups==2 && isolated.samplesWithData==std::vector<std::size_t>{2,1},
+            "Shared-sample diagnostics should identify disconnected groups.");
+    const auto retainedSingle=preview_concatenation(inputs,RowKind::Nucleotide,
+        std::vector<std::vector<std::string>>{{"empty","",""},{"single","ITS_A suffix",""}},{},1);
+    require(retainedSingle.samples.size()==1 && retainedSingle.samples.front().knownSites==std::vector<std::size_t>{3,0},
+            "Minimum of one must retain single-locus samples and filter completely empty samples.");
+
     const auto allFiltered=preview_concatenation({{"ITS",&its},{"Ragged",&disconnected}},RowKind::Nucleotide,{},{},2);
     require(allFiltered.samples.empty() && allFiltered.filteredSamples==3,"Empty results must report all excluded samples.");
 
@@ -82,6 +90,52 @@ int main() try {
         std::vector<std::vector<std::string>>{{"wrong","ITS_X",""}});});
 
     auto result=concatenate_alignments(inputs,preview);
+    {
+        auto shifted=result.subset({1,2,3});
+        shifted.mark_cells(1,{{3,4},{4,5}});
+        require(shifted.slide({1},3,1,3)==3 && shifted.partition_range(2).start==7,
+                "Dragging adjacent to a partition boundary must grow it by the full offset.");
+        require(shifted.sequence(1).symbols.text()=="AC~~~~TGCT" &&
+                shifted.sequence(2).symbols.text()=="AC~~~~~~~~" &&
+                shifted.sequence(3).symbols.text()=="~~~~~~~G-T",
+                "The next partition should shift unchanged and unselected rows should be gap-padded.");
+        const auto marked=[&](auto column) {
+            const auto& ranges=shifted.sequence(1).cellMarks;
+            return std::any_of(ranges.begin(),ranges.end(),[&](const auto& range){return column>=range.start && column<range.end;});
+        };
+        require(shifted.sequence(1).traceSpans.back().start==7 && !marked(3) && marked(6) && marked(7) && !marked(8),
+                "Slide must move existing marks and downstream trace spans.");
+        require(shifted.undo_residue_location()->id==1 && shifted.undo_residue_location()->start==3,
+                "Undo should reveal the original edited block.");
+        shifted.undo();
+        require(shifted.redo_residue_location()->start==6 && shifted.partition_range(2).start==4,
+                "Redo should reveal the moved block.");
+        shifted.redo();
+        require(shifted.partition_range(2).start==7,"Redo should move the original boundary.");
+        shifted.undo();
+        require(shifted.slide({2},0,3,3)==3 && shifted.partition_range(2).start==6 &&
+                shifted.undo_residue_location()->id==2,"A slide should consume available open gaps before growing, and retain the edited row.");
+        shifted.undo();
+        shifted.replace(2,2,0,"A");
+        require(shifted.undo_residue_location()->id==2 && shifted.undo_residue_location()->start==2,
+                "Padding earlier rows must not redirect undo to the first row.");
+    }
+    {
+        auto filtered=result.subset({1,2,3});
+        auto draft=filtered.subset({1,2,3});
+        draft.reorder_partitions({2,1});
+        std::vector<SequenceId> excluded;
+        const auto managed=preview_partition_coverage(draft,2,&excluded);
+        require(managed.samples.size()==1 && excluded==std::vector<SequenceId>{2,3},
+                "Manage partitions must identify the matching stable IDs.");
+        filtered.adopt_partition_layout(draft,excluded);
+        require(filtered.rows().size()==1 && filtered.partitions().front().id==2,"Apply coverage filter and layout together.");
+        filtered.undo();
+        require(filtered.rows().size()==3 && filtered.partitions().front().id==1,"Undo must restore the whole prior layout.");
+        filtered.redo();
+        require(filtered.rows().size()==1 && filtered.partitions().front().id==2,"Redo must reapply coverage filter and layout.");
+    }
+
     std::ostringstream fasta;
     write_fasta(fasta,result);
     require(fasta.str()==">A\nAC-TGCT\n>B\nAC-----\n>C\n----G-T\n","FASTA padding crossed a partition boundary.");

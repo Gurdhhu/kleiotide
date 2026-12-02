@@ -2,9 +2,13 @@
 
 This record summarizes reported native testing; it is distinct from automated fixture results. Tests not expressly reported remain unestablished.
 
+## 0.31.2 RC 1 testing
+
+Native Windows acceptance is pending. See the [focused checklist](TESTING.md#0312-focused-acceptance).
+
 ## 0.31.1 RC 1 testing
 
-Native Windows acceptance is pending. See [the focused checklist](TESTING.md#0311-focused-acceptance).
+The Windows x64 laptop passed all 54 automatic tests and the seven focused workflow checks. The tester built and installed the RC1 installer and confirmed a live in-app update from v0.30.5. Native Debian acceptance was still pending.
 
 ## 0.31.0 RC 1 testing
 

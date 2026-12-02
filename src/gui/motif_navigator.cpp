@@ -1,7 +1,6 @@
 #include "gui/motif_navigator.hpp"
 #include "gui/motif_search.hpp"
 #include <QCheckBox>
-#include <QComboBox>
 #include <QFutureWatcher>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -15,8 +14,11 @@ MotifNavigator::MotifNavigator(QWidget* parent):QWidget(parent){
     setObjectName("motifNavigator");auto* layout=new QVBoxLayout(this);layout->setContentsMargins(8,4,8,4);
     auto* top=new QHBoxLayout;layout->addLayout(top);top->addWidget(new QLabel("Nucleotide motif",this));
     query_=new QLineEdit(this);query_->setObjectName("motifQuery");query_->setPlaceholderText("Nucleotide / IUPAC motif");query_->setClearButtonEnabled(true);top->addWidget(query_,1);
-    scope_=new QComboBox(this);scope_->setObjectName("motifScope");scope_->addItems({"All nucleotide sequences","Selected sequence names"});top->addWidget(scope_);
-    find_=new QPushButton("Find",this);find_->setObjectName("motifFind");find_->setToolTip("Find the first match, or go to the next match if the search is unchanged.");find_->setToolTip("Find the first match after a change. Click again to go to the next match.");top->addWidget(find_);
+    scope_=new QCheckBox("Limit to selected sequences",this);
+    scope_->setObjectName("motifScope");
+    scope_->setToolTip("Search only the currently selected sequence names.");
+    top->addWidget(scope_);
+    find_=new QPushButton("Find",this);find_->setObjectName("motifFind");find_->setToolTip("Find the first match after a change. Click again to go to the next match.");top->addWidget(find_);
     previous_=new QPushButton("Previous",this);previous_->setObjectName("motifPrevious");previous_->setToolTip("Go back one match (Shift+F3).");top->addWidget(previous_);
     auto* options=new QHBoxLayout;layout->addLayout(options);
     ignoreGaps_=new QCheckBox("Ignore gaps",this);ignoreGaps_->setObjectName("motifIgnoreGaps");ignoreGaps_->setChecked(true);ignoreGaps_->setToolTip("Ignore open/locked gaps in the query and rows. Otherwise match aligned gap types exactly; dot means open gap.");
@@ -34,7 +36,7 @@ MotifNavigator::MotifNavigator(QWidget* parent):QWidget(parent){
     connect(previous_,&QPushButton::clicked,this,[this]{next(true);});
     connect(cancel_,&QPushButton::clicked,this,[this]{cancel();});
     connect(query_,&QLineEdit::textChanged,this,[this]{invalidate("Search settings changed. Choose Find.");});
-    connect(scope_,&QComboBox::currentIndexChanged,this,[this]{invalidate("Search scope changed. Choose Find.");});
+    connect(scope_,&QCheckBox::toggled,this,[this]{invalidate("Search scope changed. Choose Find.");});
     for(auto* box:{ignoreGaps_,reverse_,compatible_,excludeNOnly_})connect(box,&QCheckBox::toggled,this,[this]{invalidate("Search settings changed. Choose Find.");});
     connect(regex_,&QCheckBox::toggled,this,[this]{invalidate("Search syntax changed. Choose Find.");});
     update_controls();
@@ -56,7 +58,7 @@ void MotifNavigator::invalidate(const QString& message,bool clear){cancel();dirt
 void MotifNavigator::close_results(){invalidate("Enter a motif and choose Find.",true);}
 void MotifNavigator::set_document(std::shared_ptr<const Document> document,const std::vector<SequenceId>& selected){
     const bool changed=document_.get()!=document.get()||(document&&revision_!=document->state_id());
-    const bool scopeChanged=scope_->currentIndex()==1&&selected_!=selected;
+    const bool scopeChanged=scope_->isChecked()&&selected_!=selected;
     document_=std::move(document);revision_=document_?document_->state_id():0;selected_=selected;
     if(changed||scopeChanged)invalidate(changed?"Document changed. Choose Find to refresh the search.":"Selected sequence names changed. Choose Find.",changed);
 }
@@ -84,7 +86,7 @@ void MotifNavigator::search(bool backwards){
         show_current(wrapped);return;}
     const auto snapshot=document_;const auto revision=revision_;const bool regex=regex_->isChecked(),excludeNOnly=excludeNOnly_->isChecked();
     const MotifOptions options{ignoreGaps_->isChecked(),reverse_->isChecked(),!regex&&compatible_->isChecked()};
-    std::optional<std::vector<SequenceId>> scope;if(scope_->currentIndex()==1)scope=selected_;
+    std::optional<std::vector<SequenceId>> scope;if(scope_->isChecked())scope=selected_;
     cancelled_=std::make_shared<std::atomic_bool>(false);const auto token=cancelled_;
     searching_=true;result_->setText("Searching…");update_controls();if(searching_changed)searching_changed(true);
     struct Result {MotifSearchResult search;QString error;};auto* watcher=new QFutureWatcher<Result>(this);

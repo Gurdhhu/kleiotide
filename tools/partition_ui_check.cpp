@@ -8,6 +8,8 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QClipboard>
+#include <QToolBar>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDragEnterEvent>
@@ -92,6 +94,14 @@ int main(int argc,char** argv) {
         fasta(lsu,">LSU_A::specimen A\nGCT\n>LSU_C::specimen C\nG-T\n");
         MainWindow window;
         window.show();
+        auto* toolbar=child<QToolBar>(&window,"editingToolbar");
+        const auto actions=toolbar->actions();
+        const auto index=[&](const char* name){return actions.indexOf(child<QAction>(&window,name));};
+        check(index("translationToggle")==index("motifSearchToggle")+1 &&
+              index("identityDots")+1==index("residueDisplay.monochrome") &&
+              index("appSettingsAction")>index("residueDisplay.backgrounds"),"Editing toolbar order");
+        check(!child<QAction>(&window,"appSettingsAction")->icon().isNull() &&
+              !child<QCheckBox>(&window,"motifScope")->isChecked(),"Settings icon and default whole-alignment motif scope");
         QString failure;
         QTimer::singleShot(0,&window,[&] {
             auto* dialog=dynamic_cast<QDialog*>(QApplication::activeModalWidget());
@@ -125,6 +135,14 @@ int main(int argc,char** argv) {
                 check(grid->rowCount()==3 && grid->item(0,0)->text()=="specimen A","Literal multi-character delimiter");
                 auto* minimum=child<QCheckBox>(dialog,"minimumPartitionFilter");
                 minimum->setChecked(true);
+                auto* threshold=child<QSpinBox>(dialog,"minimumPartitions");
+                check(threshold->minimum()==1,"Coverage can exclude only empty samples");
+                threshold->setValue(2);
+                check(grid->item(0,1)->text()=="Data" && grid->item(0,1)->data(Qt::UserRole).toDouble()==0.75,
+                      "Coverage bar encodes actual fraction of known cells");
+                for (auto* button:dialog->findChildren<QPushButton*>()) if (button->text()=="Copy table") button->click();
+                check(QApplication::clipboard()->text().contains("Data (3/4)"),"Copied coverage includes known-site counts.");
+
                 check(grid->rowCount()==1 && child<QSpinBox>(dialog,"minimumPartitions")->maximum()==2,
                       "Minimum occupancy filters the preview");
                 check(child<QLabel>(dialog,"concatenationSummary")->text().contains("14.3% missing"),
@@ -200,6 +218,16 @@ int main(int argc,char** argv) {
         mouse(view,QEvent::MouseMove,{x+view->cell_width(),y});
         mouse(view,QEvent::MouseButtonRelease,{x+view->cell_width(),y});
         check(warned && document.state_id()==beforeDrag,"Cross-partition drag warns and leaves data untouched");
+        view->select_fragment({{1},3,1});
+        check(view->caret_partition()==document.partitions().front().id,"The active partition follows the caret");
+        mouse(view,QEvent::MouseButtonPress,{x,y});
+        mouse(view,QEvent::MouseMove,{x+2*view->cell_width(),y});
+        mouse(view,QEvent::MouseButtonRelease,{x+2*view->cell_width(),y});
+        check(document.partition_range(document.partitions()[1].id).start==6 && view->fragment()->start==5,
+              "Dragging at the boundary grows the clicked partition by the full offset.");
+        for (auto* action:result->findChildren<QAction*>()) if (action->text()=="&Undo") {action->trigger();break;}
+        check(document.state_id()==beforeDrag && view->fragment()->start==3,"Undo returns to the original fragment and boundary.");
+
         view->select_ids({1,2});
         check(!child<QAction>(result,"mergeSelectedSequences")->isEnabled(),"Partitioned row merge is disabled");
         if (argc>=3) {

@@ -132,3 +132,10 @@ Apply to current session on the appearance page explicitly applies the draft app
 ## BLAST defaults
 
 The BLAST page separates NCBI HTTPS options from local BLAST+ executables and local search defaults. Executable paths never change HTTPS routing. Each search can override its settings without rewriting global defaults. Local tools are installed separately; the page includes a short download link. See [NCBI BLAST](NCBI_BLAST.md) and [Local BLAST](LOCAL_BLAST.md).
+
+
+## Manage optional analysis tools
+
+Open **Help → Manage dependencies** and choose **MAFFT** or **BLAST+** to see the detected executable and how it is managed. On Windows, installation and repairs use the same verified versions as Windows setup and require administrator approval. Reinstall and Remove are available for setup-owned copies. The Windows Update button reports whether the bundled version is current.
+
+On Debian, these controls use APT and PolicyKit. Source builds on macOS use an existing Homebrew installation. Kleiotide records packages it installs from this dialog so that it can manage them again. For tools installed separately or pulled in as Debian package recommendations, use the original package manager.
