@@ -114,6 +114,7 @@ QJsonObject encode(const AppPreferences &p) {
                 {"dots", p.identityDots},
                 {"view", p.viewOnly},
                 {"insert", p.insert},
+                {"darkMode", p.darkMode},
                 {"overview", p.overviewVisible},
                 {"trace", p.traceVisible},
                 {"rightClick", p.rightClick},
@@ -182,6 +183,7 @@ AppPreferences decode(const QJsonObject &j) {
   p.identityDots = j["dots"].toBool();
   p.viewOnly = j["view"].toBool();
   p.insert = j["insert"].toBool();
+  p.darkMode = j["darkMode"].toBool(false);
   p.overviewVisible = j["overview"].toBool(true);
   p.traceVisible = j["trace"].toBool(true);
   p.rightClick = j["rightClick"].toInt();

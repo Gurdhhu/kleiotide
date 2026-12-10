@@ -236,7 +236,7 @@ Document concatenate_alignments(const std::vector<ConcatenationInput>& inputs,co
                     span.start+=offset;
                     record.traceSpans.push_back(std::move(span));
                 }
-                for (const auto& mark : row.cellMarks) record.cellMarks.push_back({offset+mark.start,offset+mark.end});
+                for (const auto& mark : row.cellMarks) record.cellMarks.push_back({offset+mark.start,offset+mark.end,mark.color});
                 if (const auto* current=source.group(row.groupId)) {
                     if (group && (group->name!=current->name || group->color!=current->color)) groupConflict=true;
                     group=current;

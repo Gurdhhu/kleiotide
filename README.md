@@ -92,6 +92,8 @@ Many thanks to Martin Schnittler, Dmytro Leontyev, Maho Inoue, Kristina Kuprina,
 
 ## Source, citation and licensing
 
+Kleiotide is developed by Oleg Shchepin with AI assistance for the code and parts of documentation. Bugs and feedback are welcome through GitHub Issues.
+
 The source code and issue tracker are on [GitHub](https://github.com/Gurdhhu/kleiotide). See [CONTRIBUTING.md](CONTRIBUTING.md) for bug reports and development contributions. When citing Kleiotide, identify the version used. Machine-readable citation metadata is in [CITATION.cff](CITATION.cff).
 
 Copyright © 2026 Oleg Shchepin. The program is licensed under [GPL version 3 only](LICENSE) and provided without warranty. See the [licensing details](LICENSE-STATUS.md). **Elizaveta Shchepina (Storminka / Io Tikhaya)** designed the logo and icon. The name and official artwork have a separate [branding policy](BRANDING.md). Third-party components retain their own licenses. See [dependencies](docs/development/DEPENDENCIES.md).

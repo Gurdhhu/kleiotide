@@ -8,6 +8,9 @@ is the first contributing row's name in alignment order plus _merged. The
 consensus has no fabricated single-read trace or measured consensus Q values.
  Save a session to retain the original traces.
 
+
+**Merge aligned sequences** can also use selected nucleotide rows in a partitioned alignment. It builds a consensus across every partition, with gap and quality evidence evaluated separately inside each one.
+
 ## Preview and case
 
 The result banner distinguishes complete results (green), partial results (amber) and failure (red). Rules start collapsed and the preview recalculates after a short delay. Only the reads-to-contig alignment is shown: unresolved consensus conflicts are red; conflicts resolved by Q are bright yellow. Only the merged result has a colored name background. Drag the names/residues divider to widen names; the pinned column number has an opaque padded background.

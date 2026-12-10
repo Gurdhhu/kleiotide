@@ -36,6 +36,7 @@ std::string_view row_kind_name(RowKind kind) noexcept;
 
 struct CellRange {
     std::size_t start=0,end=0;
+    std::uint32_t color=0;
     bool operator==(const CellRange&) const=default;
 };
 
@@ -183,11 +184,12 @@ public:
     std::int64_t slide_distance(const std::vector<SequenceId>& ids, std::size_t start,
                                 std::size_t width, std::int64_t requested) const;
     std::int64_t slide(const std::vector<SequenceId>& ids, std::size_t start,
-                       std::size_t width, std::int64_t requested);
+                       std::size_t width, std::int64_t requested,bool rigidTail=false);
     void fill_fragment(const std::vector<SequenceId>& ids, std::size_t start,
                        std::size_t width, char symbol);
     void edit_gaps(const std::vector<SequenceId>& ids, std::size_t column, bool insert);
     void transform(const std::vector<SequenceId>& ids, Transform operation);
+    void set_all_gaps_locked(bool locked);
     void lock_fragment(const std::vector<SequenceId>& ids,std::size_t start,std::size_t width);
     void unlock_fragment(const std::vector<SequenceId>& ids,std::size_t start,std::size_t width);
     void minimize();

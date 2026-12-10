@@ -2,9 +2,13 @@
 
 This record summarizes reported native testing; it is distinct from automated fixture results. Tests not expressly reported remain unestablished.
 
+## 0.31.3 RC 1 testing
+
+Native Windows acceptance is pending. See the [focused checklist](TESTING.md#0313-focused-acceptance).
+
 ## 0.31.2 RC 1 testing
 
-Native Windows acceptance is pending. See the [focused checklist](TESTING.md#0312-focused-acceptance).
+The Windows laptop passed all 54 automatic tests. The tester confirmed the partition header, boundary dragging and Undo/Redo, coverage reports, trace assignment and deletion scope, and the toolbar and motif controls. Dependency management was exercised on Windows only.
 
 ## 0.31.1 RC 1 testing
 

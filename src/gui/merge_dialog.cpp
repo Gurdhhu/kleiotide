@@ -105,7 +105,7 @@ public:
         std::string defaultName;anyTraces_=false;
         for(const auto& row:source_->rows())if(std::find(selected_.begin(),selected_.end(),row.id)!=selected_.end()){
             if(defaultName.empty())defaultName=row.name+"_merged";
-            anyTraces_=anyTraces_||(bool(row.trace)&&row.kind==RowKind::Nucleotide);
+            anyTraces_=anyTraces_||((row.trace||!row.traceSpans.empty())&&row.kind==RowKind::Nucleotide);
         }
         name_=new QLineEdit(text(defaultName),this);name_->setObjectName("mergeName");name_->setToolTip("Name for the merged sequence appended by Apply.");name_->setMaxLength(65535);form->addRow("Result name",name_);
         minimum_=new QSpinBox(this);minimum_->setObjectName("mergeMinimumOverlap");minimum_->setToolTip("Minimum informative matching positions required in an overlap.");minimum_->setRange(1,100000000);minimum_->setValue(20);minimum_->setVisible(mode==MergeMode::ExactOverlap);
@@ -122,7 +122,7 @@ public:
             "Uses the current alignment columns. Terminal regions containing only N, ? and gaps supply no evidence. Conflicting residues give an IUPAC union; internal gap conflicts retain the residue. Q resolution requires original quality for every informative call at a conflict, a concrete highest-Q call and the chosen advantage over different calls. Missing Q, ties, edited/inserted calls or indels retain the ordinary consensus.":
             "Uses the current orientation after removing alignment gaps. N/? keep their positions but supply no matching evidence. Zero differences means exact overlap; otherwise each substitution or internal inserted/deleted base costs one. Terminal overhangs are free. The minimum counts informative matching positions. Ambiguity codes other than N/? are compared literally: R versus A costs one search difference but produces no consensus conflict. Counts describe different things: search events are summed across read additions; conflict positions are unique final columns with incompatible evidence. Each added read must meet these limits against the current contig consensus. Among overlaps meeting the minimum, fewer differences win; matching support breaks ties. Equally strong repeat placements are deferred. Components are searched separately; choose one result. Excluded reads remain unchanged. Q resolves consensus conflicts only after placement; it does not change overlap acceptance.",this);
         details->setWordWrap(true);details->setVisible(false);layout->addWidget(details);connect(detailsToggle,&QToolButton::toggled,this,[details,detailsToggle](bool on){details->setVisible(on);detailsToggle->setArrowType(on?Qt::DownArrow:Qt::RightArrow);});
-        auto* policy=new QLabel("Merge appends the merged sequence to the end of the alignment. Original reads are retained.",this);policy->setWordWrap(true);layout->addWidget(policy);
+        auto* policy=new QLabel(source_->partitions().empty()?"Merge appends a new sequence. Original reads are retained.":"Merge uses all partitions and appends a new sequence. Original reads are retained.",this);policy->setWordWrap(true);layout->addWidget(policy);
         auto* legendRow=new QHBoxLayout;auto* legend=new QLabel("Consensus conflicts: red · Q-resolved conflicts: yellow. Drag the divider to resize sequence names.",this);legend->setWordWrap(true);legendRow->addWidget(legend,1);
         layout->addLayout(legendRow);
         alignment_=new MergeAlignmentPreview(this);layout->addWidget(alignment_);
@@ -225,7 +225,7 @@ private:
 }
 std::optional<SequenceId> merge_sequences_dialog(std::shared_ptr<Document> source,const std::vector<SequenceId>& selected,MergeMode mode,QWidget* parent){MergeDialog dialog(std::move(source),selected,mode,parent);dialog.exec();return dialog.appended;}
 void MainWindow::merge_sequences(bool findOverlap){
-    if (!document_->partitions().empty()) return;
+    if (findOverlap&&!document_->partitions().empty()) return;
     if(busy_)return;
     const auto selected=view_->selected_ids();if(selected.size()<2)return;set_busy(true,"Preparing merge…");
     const auto id=merge_sequences_dialog(document_,selected,findOverlap?MergeMode::ExactOverlap:MergeMode::Aligned,this);

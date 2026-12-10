@@ -12,6 +12,7 @@ public:
     void set_document(const Document* document);
     void refresh();
     void update_palette();
+    void refresh_theme(){rebuild_plot();update();}
     void set_limits(std::size_t workspace,int delayMs);
     bool ready() const;
     QSize sizeHint() const override { return {500,112}; }

@@ -11,6 +11,17 @@ ctest --test-dir build -C Release --output-on-failure
 
 On Windows the script tools/windows/validate.ps1 can configure/build/test with a specified QtRoot. GUI tests use disposable data and loopback HTTP, never NCBI. Optional installed BLAST+ validation sets KLEIOTIDE_TEST_REAL_BLAST=1 before running kleiotide_local_blast_check. Use isolated test preferences and synthetic/public inputs for external-tool tests.
 
+## 0.31.3 focused acceptance
+
+1. Select contiguous and separate partitions and move them up and down, including at the first and last positions. Apply and undo the changes. Merge two nucleotide rows with traces from several partitions and verify the full-width consensus, original partition boundaries and untouched source rows.
+2. Run literal motif searches at zero, one and several mismatches with IUPAC matching and Ignore gaps both on and off. Check the maximum as the motif changes, and verify that matches stay within a partition. Switch to regular expressions and verify that the mismatch selector is disabled.
+3. In concatenation, try the default underscore separator and change the field number while checking the highlighted examples. In trace linking, compare filename and internal sample-name matching, including mixed case, duplicate IDs and multiple matching AB1s. Check that manual assignments survive rule changes.
+4. Set one trace to 10% gain and another to 1000%. Switch between traces, save and reopen the session. Resize both panels, wait for a recovery checkpoint and check the heights before and after the write.
+5. Highlight adjacent bases and gaps using contrasting colors. Verify the letters in both residue display modes, check the picker’s recent colors, and verify that colors follow cells through editing and save/reopen. Change the column highlight color independently. Cancel the Clear highlighting confirmation, then confirm it. Undo an earlier edit and check that cleared marks stay cleared.
+6. Toggle dark mode from the toolbar and from Appearance. Check the alignment, chromatogram, overview and text legibility. In translation, check stop codons in nucleotide and amino-acid display modes. In Edit, lock all gaps, unlock an individual region, and undo. Slide a selection with the downstream block toggle on and off, including at a partition edge, and check the spacing and trace anchors.
+7. Confirm Resume job sits above the main buttons on both NCBI BLAST tabs and Save table sits between Search NCBI and Close on Results. Check the external-tool citation links and the Support Kleiotide link in About.
+8. Remove setup-owned MAFFT and BLAST+ from Manage dependencies. Restart Kleiotide and verify that the old executable paths are cleared, unrelated custom paths remain intact, and reinstall repopulates empty settings. Repeat the supported paths through APT or Homebrew where available.
+
 ## 0.31.2 focused acceptance
 
 1. Move the caret between partitions, including with the arrow keys while scrolling horizontally. Compare the active badge above the ruler with the overview. The compact header should use a single partition-name row.

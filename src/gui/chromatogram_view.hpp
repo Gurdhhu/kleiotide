@@ -1,3 +1,4 @@
+#include <QJsonObject>
 #pragma once
 #include "core/alignment.hpp"
 #include "core/trace_coordinates.hpp"
@@ -8,9 +9,9 @@
 #include <QWidget>
 #include <functional>
 class QComboBox;
+class QSpinBox;
 class QKeyEvent;
 class QLabel;
-class QSpinBox;
 namespace kleiotide {
 class TraceCanvas final : public QAbstractScrollArea {
 public:
@@ -20,6 +21,7 @@ public:
     void center_column(std::size_t column);
     void set_zoom(int percent);
     void set_gain(int percent);
+    void refresh_theme() { invalidate_render_cache(); }
     void set_residue_palette(ResiduePalette palette,const CustomResidueColors& colors=default_residue_colors()){
         if(palette_==palette&&customColors_==colors)return;
         palette_=palette;customColors_=colors;invalidate_render_cache();
@@ -110,6 +112,8 @@ public:
     const std::optional<TraceSpan>& active_span() const { return span_; }
     void set_alignment_selection(std::size_t start,std::size_t width,bool blue);
     void set_residue_palette(ResiduePalette palette,const CustomResidueColors& colors=default_residue_colors());
+    QJsonObject gain_state() const;
+    void restore_gains(const QJsonObject&);
     TraceCanvas* canvas() const {return canvas_;}
     std::function<void(SequenceId,std::size_t)> cell_requested;
     std::function<void(QKeyEvent*)> key_requested;
@@ -120,6 +124,9 @@ private:
     void update_position(std::size_t column);
     Document* document_=nullptr;
     QComboBox* choices_=nullptr;
+    QSpinBox* gain_=nullptr;
+    QHash<QString,int> gains_;
+    QString gainKey_;
     QLabel *source_=nullptr,*position_=nullptr,*legend_=nullptr;
     TraceCanvas* canvas_=nullptr;
     QHash<quint64,int> traceChoices_;

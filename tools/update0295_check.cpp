@@ -9,6 +9,8 @@
 #include <QAction>
 #include <QApplication>
 #include <QComboBox>
+#include <QColorDialog>
+#include <QMessageBox>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDockWidget>
@@ -125,18 +127,20 @@ QRect device_pixels(const QImage& image,const QRect& logical) {
     const int bottom=static_cast<int>(std::floor((logical.y()+logical.height())*scale));
     return QRect(left,top,right-left,bottom-top).intersected(image.rect());
 }
-void check_manual_cell(const QImage& before,const QImage& after,const QRect& cell) {
+void check_manual_cell(const QImage& before,const QImage& after,const QRect& cell, const QColor& expectedInk) {
     const auto interior=device_pixels(after,cell.adjusted(2,2,-2,-2));
     int palePixels=0,glyphPixels=0;
     for(int y=interior.top();y<=interior.bottom();++y)
         for(int x=interior.left();x<=interior.right();++x){
-            const auto lightness=after.pixelColor(x,y).lightness();
-            if(lightness>180&&after.pixel(x,y)!=before.pixel(x,y))++palePixels;
-            if(lightness<120)++glyphPixels;
+            const auto pixel=after.pixelColor(x,y);
+            if(pixel.lightness()>180&&after.pixel(x,y)!=before.pixel(x,y))++palePixels;
+            if(std::abs(pixel.red()-expectedInk.red())<55 &&
+               std::abs(pixel.green()-expectedInk.green())<55 &&
+               std::abs(pixel.blue()-expectedInk.blue())<55) ++glyphPixels;
         }
     require(palePixels>0&&palePixels*4>=interior.width()*interior.height(),
             "Manual mark adds a pale interior to a residue-colored cell");
-    require(glyphPixels>0,"Dark residue letters are visible against the pale fill");
+    require(glyphPixels>0,"The usual residue color is visible against the pale fill");
 
     const auto topEdge=device_pixels(after,QRect(cell.x()+2,cell.y(),cell.width()-4,2));
     bool darkBorder=false;
@@ -199,7 +203,23 @@ int main(int argc,char** argv) {
                 "Open trace session");
         auto& document=window.current_document();
         const auto state=document.state_id();
-        const auto trigger=[&](const char* name){child<QAction>(window,name)->trigger();};
+        const auto trigger=[&](const char* name){
+            auto* command=child<QAction>(window,name);
+            if (command->objectName()=="highlightSelectedBases") {
+                modal([&]{command->trigger();},[](QDialog& dialog) {
+                    auto* picker=qobject_cast<QColorDialog*>(&dialog);
+                    require(picker,"Manual highlight color picker");
+                    picker->setCurrentColor(QColor("#00c6ba"));
+                    picker->accept();
+                });
+            } else if (command->objectName()=="highlightClear") {
+                modal([&]{command->trigger();},[](QDialog& dialog) {
+                    auto* question=qobject_cast<QMessageBox*>(&dialog);
+                    require(question,"Clear highlighting confirmation");
+                    question->button(QMessageBox::Yes)->click();
+                });
+            } else command->trigger();
+        };
         auto* traceDock=child<QDockWidget>(window,"chromatogramDock");
         auto* overviewDock=child<QDockWidget>(window,"alignmentOverviewDock");
         auto* canvas=dynamic_cast<TraceCanvas*>(child<QWidget>(window,"traceCanvas"));
@@ -216,6 +236,28 @@ int main(int argc,char** argv) {
         require(canvas->sequence_id()==0,"Explicit residue selection clear leaves the chromatogram blank");
         child<QComboBox>(window,"traceSequence")->setCurrentIndex(1);
         require(canvas->sequence_id()==2&&view->fragment()&&view->fragment()->ids.front()==2,"Dropdown selects traced sequence");
+        auto* gain=child<QSpinBox>(window,"traceGain");
+        require(gain->minimum()==10&&gain->maximum()==1000,"Extended trace gain range");
+        gain->setValue(1000);
+        view->select_fragment({{1},2,1});
+        require(gain->value()==100,"A different trace starts at standard gain");
+        gain->setValue(10);
+        view->select_fragment({{2},0,1});
+        require(gain->value()==1000,"Switching traces restores independent gain");
+        gain->setValue(100);
+        view->select_fragment({{1},2,1});
+        require(gain->value()==10,"The original trace still uses its own gain");
+        gain->setValue(100);
+        const auto initialDark=child<QAction>(window,"darkModeToggle")->isChecked();
+        if (!initialDark) trigger("darkModeToggle");
+        require(wait_for([&]{return view->palette().color(QPalette::Base).lightness()<128;}),
+                "Dark mode reaches the alignment palette");
+        if (!initialDark) {
+            trigger("darkModeToggle");
+            require(wait_for([&]{return view->palette().color(QPalette::Base).lightness()>=128;}),
+                    "Light mode restores the alignment palette");
+        }
+        view->select_fragment({{2},0,1});
 
         traceDock->show();
         overviewDock->show();
@@ -434,7 +476,8 @@ int main(int argc,char** argv) {
         const QImage after=grabAlignment();
         require(before.size()==after.size()&&before!=after,"Manual highlight changes colored cells");
         for(int column:{1,2})
-            check_manual_cell(before,after,QRect(cellLeft(column),rowTop(3),view->cell_width(),view->row_height()));
+            check_manual_cell(before,after,QRect(cellLeft(column),rowTop(3),view->cell_width(),view->row_height()),
+                residue_paint(document.sequence(4).symbols.text()[column],view->residue_palette(),ResidueDisplay::Letters).foreground);
         view->select_fragment({{4},2,1});
         trigger("unhighlightSelectedBases");
         require(marked(4,1)&&!marked(4,2),"Partial unhighlight retains adjacent manual mark");

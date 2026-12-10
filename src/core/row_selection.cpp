@@ -65,13 +65,29 @@ struct Query {
     }
     void scan(const Sequence& row,const std::function<bool(MotifMatch)>& visit,const std::function<bool()>& cancelled={},std::size_t firstColumn=0,std::size_t lastColumn=std::string::npos)const{
         if(row.kind!=RowKind::Nucleotide)return;
-        Pattern::State f,r;std::vector<std::size_t> columns(forward.text.size());std::size_t ordinal=0;
+        Pattern::State f,r;
+        std::vector<std::size_t> columns(forward.text.size());
+        std::vector<char> window(options.mismatches?forward.text.size():0);
+        std::size_t ordinal=0;
+        const auto approximate=[&](const Pattern& pattern) {
+            if (ordinal+1<window.size()) return false;
+            const auto begin=(ordinal+1)%window.size();
+            std::size_t mismatches=0;
+            for (std::size_t i=0;i<window.size();++i) {
+                const auto a=pattern.text[i],b=window[(begin+i)%window.size()];
+                if (a==b || (options.compatibleIupac && (bases(a)&bases(b)))) continue;
+                if (++mismatches>options.mismatches) return false;
+            }
+            return true;
+        };
         for(std::size_t column=firstColumn;column<std::min(lastColumn,row.symbols.size());++column){
             if((column&4095)==0&&cancelled&&cancelled())throw std::runtime_error("Motif search cancelled.");
             const auto c=upper(row.symbols.text()[column]);if(options.ignoreGaps&&is_gap(c))continue;
             columns[ordinal%columns.size()]=column;
-            const bool positive=forward.advance(static_cast<unsigned char>(c),f,options.compatibleIupac);
-            const bool negative=reverse?reverse->advance(static_cast<unsigned char>(c),r,options.compatibleIupac):positive&&options.reverseComplement;
+            if (!window.empty()) window[ordinal%window.size()]=c;
+            const bool positive=window.empty()?forward.advance(static_cast<unsigned char>(c),f,options.compatibleIupac):approximate(forward);
+            const bool negative=reverse?(window.empty()?reverse->advance(static_cast<unsigned char>(c),r,options.compatibleIupac):approximate(*reverse)):
+                positive&&options.reverseComplement;
             ++ordinal;
             if(positive||negative){const auto start=columns[(ordinal-columns.size())%columns.size()];
                 if(!visit({start,column-start+1,!positive&&negative,positive&&negative}))return;}

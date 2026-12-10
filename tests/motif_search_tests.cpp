@@ -12,6 +12,17 @@ run("Literal complete index counts strands and maps original gap spans",[]{Docum
     require(i.total==2&&i.forward==1&&i.reverse==1&&!i.both,"Forward/reverse counts");require(i.at(0).id==1&&i.at(0).match.start==1&&i.at(0).match.width==4&&i.at(1).match.reversed,"Mapped hit coordinates/order");
     Document p;p.load({{"palindrome","ATAT"}});auto both=search_motifs(p,"AT",{true,true,false},false).index;require(both->total==2&&both->forward==2&&both->reverse==2&&both->both==2,"Both orientations contribute to strand counts, total intervals once");
 });
+run("Literal mismatch allowance counts substitutions and maps gaps",[]{
+    Document d;d.load({{"gapped","A~CT"},{"different","GCT"}});
+    auto options=MotifOptions{true,false,true,0};
+    require(search_motifs(d,"RCG",options,false).index->total==0,"Exact matching rejects a different final base");
+    options.mismatches=1;
+    auto hits=search_motifs(d,"RCG",options,false).index;
+    require(hits->total==2&&hits->at(0).match.start==0&&hits->at(0).match.width==4,
+            "IUPAC compatibility and one substitution retain the aligned gap span");
+    options.ignoreGaps=false;
+    require(search_motifs(d,"RCG",options,false).index->total==1,"Count alignment gaps as positions when included");
+});
 run("Regular expression alternation, classes, bounded repeats, anchors and captures",[]{Document d;d.load({{"one","AAAACACACG"}});
     auto i=search_motifs(d,"A{2,3}",{},true).index;require(i->total==3&&i->at(0).match.width==3&&i->at(2).match.width==2,"Greedy overlapping quantifier");
     i=search_motifs(d,"(AC)\\1",{},true).index;require(i->total==2&&i->at(0).match.start==3&&i->at(1).match.start==5,"Backreferences and overlaps");

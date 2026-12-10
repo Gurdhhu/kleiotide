@@ -1,3 +1,4 @@
+#include <QCryptographicHash>
 #include "gui/chromatogram_view.hpp"
 #include <QComboBox>
 #include <QFileInfo>
@@ -120,7 +121,7 @@ void TraceCanvas::set_zoom(int percent) {
     zoom_=std::clamp(percent,25,400)/100.;update_scrollbar();
     scroll_to((center-origin())*pixels_per_unit()+plot_left()-viewport()->width()/2.);invalidate_render_cache();
 }
-void TraceCanvas::set_gain(int percent) {gain_=std::clamp(percent,50,400)/100.;invalidate_render_cache();}
+void TraceCanvas::set_gain(int percent) {gain_=std::clamp(percent,10,1000)/100.;invalidate_render_cache();}
 std::pair<double,double> TraceCanvas::visible_samples()const {
     if(!active_)return {0.,0.};
     const auto a=coordinate_at(0.),b=coordinate_at(viewport()->width());
@@ -131,7 +132,7 @@ void TraceCanvas::changeEvent(QEvent* event){QAbstractScrollArea::changeEvent(ev
 void TraceCanvas::invalidate_render_cache(){renderDirty_=true;viewport()->update();}
 void TraceCanvas::render_trace_layers() {
     const auto dpr=viewport()->devicePixelRatioF();
-    traceLayer_=QPixmap(qCeil(viewport()->width()*dpr),qCeil(viewport()->height()*dpr));traceLayer_.setDevicePixelRatio(dpr);traceLayer_.fill(Qt::white);
+    traceLayer_=QPixmap(qCeil(viewport()->width()*dpr),qCeil(viewport()->height()*dpr));traceLayer_.setDevicePixelRatio(dpr);traceLayer_.fill(palette().color(QPalette::Base));
     currentLayer_=QPixmap(qCeil(viewport()->width()*dpr),qCeil(18*dpr));currentLayer_.setDevicePixelRatio(dpr);currentLayer_.fill(Qt::transparent);
     renderDirty_=false;
     QPainter painter(&traceLayer_);painter.setFont(font());
@@ -142,13 +143,17 @@ void TraceCanvas::render_trace_layers() {
     const int baseline=viewport()->height()-20,top=50;
     const double scale=std::max(1,baseline-top)/maximum_*gain_;
     auto x=[&](double sample){return sample_x(sample);};
-    painter.setPen(QColor(225,225,225));painter.drawLine(0,baseline,viewport()->width(),baseline);
+    painter.setPen(palette().color(QPalette::Mid));painter.drawLine(0,baseline,viewport()->width(),baseline);
     const std::size_t begin=static_cast<std::size_t>(std::max(0.,std::floor(first)-1.));
     const std::size_t end=std::min(count,static_cast<std::size_t>(std::max(0.,std::ceil(last)+1.)));
     painter.save();painter.setClipRect(0,top,viewport()->width(),std::max(1,baseline-top));
     for(std::size_t channel=0;channel<4;++channel){
         const std::size_t signal=reverse?3-channel:channel; // A<->T and C<->G.
-        const auto& values=traceData.channels[signal];painter.setPen(QPen(residue_ink("ACGT"[channel],palette_,&customColors_),1.1));
+        const auto& values=traceData.channels[signal];
+        const auto base=palette().color(QPalette::Base);
+        auto ink=residue_ink("ACGT"[channel],palette_,&customColors_);
+        if (base.lightness()<128) ink=on_dark(ink,base);
+        painter.setPen(QPen(ink,1.1));
         if(aligned_){
             // Inverse-map each display pixel. Keep every original extremum in its interval.
             auto value=[&](double oriented){const auto a=static_cast<std::size_t>(std::floor(oriented)),b=std::min(a+1,count-1);const auto fraction=oriented-static_cast<double>(a);
@@ -191,7 +196,7 @@ void TraceCanvas::render_trace_layers() {
     const auto finish=static_cast<std::size_t>(std::upper_bound(traceData.peaks.begin(),traceData.peaks.end(),std::max(rawA,rawB))-traceData.peaks.begin());
     for(std::size_t k=start;k<finish;++k){const auto call=reverse?finish-1-(k-start):k;const double px=x(traceData.peaks[call]);
         const char imported=reverse?trace_complement(traceData.calls[call]):traceData.calls[call];
-        painter.setPen(columns[call]?QColor(75,75,75):QColor(160,160,160));
+        painter.setPen(columns[call]?palette().color(QPalette::Text):QColor(160,160,160));
         painter.drawText(QPointF(px-4,30),QString(QChar(imported)));
         if(!columns[call])painter.drawLine(QPointF(px-5,24),QPointF(px+5,24));
         if(!traceData.quality.empty()&&px-5>=previousQuality+4.){const auto quality=QString::number(traceData.quality[call]);previousQuality=px-5+QFontMetrics(font).horizontalAdvance(quality);painter.setPen(Qt::gray);painter.drawText(QPointF(px-5,45),quality);}
@@ -199,7 +204,7 @@ void TraceCanvas::render_trace_layers() {
     QPainter current(&currentLayer_);current.setFont(font);current.setRenderHint(QPainter::Antialiasing);
     for(const auto& label:current_labels()){
         if(draggedOrdinal_&&label.column==currentColumns_[*draggedOrdinal_])continue;
-        const auto px=aligned_?column_x(label.column):sample_x(label.sample);current.setPen(label.edited?QColor(155,50,145):Qt::black);current.drawText(QPointF(px-4,12),QString(QChar(label.symbol)));
+        const auto px=aligned_?column_x(label.column):sample_x(label.sample);current.setPen(label.edited?QColor(182,88,176):palette().color(QPalette::Text));current.drawText(QPointF(px-4,12),QString(QChar(label.symbol)));
         if(label.edited)current.drawLine(QPointF(px-4,15),QPointF(px+4,15));
     }
     painter.drawText(5,viewport()->height()-4,QString("%1 · %2 strand").arg(aligned_?"Alignment columns (display warp)":"Original sample coordinates").arg(reverse?"reverse-complement":"forward"));
@@ -214,7 +219,7 @@ void TraceCanvas::paintEvent(QPaintEvent*) {
     if(draggedOrdinal_){
         const auto ordinal=*draggedOrdinal_;
         const double x=draggedSample_?sample_x(*draggedSample_):column_x(currentColumns_[ordinal]);
-        painter.setPen(Qt::black);
+        painter.setPen(palette().color(QPalette::Text));
         painter.drawText(QPointF(x-4,12),QString(QChar(row_.symbols.text()[currentColumns_[ordinal]])));
     }
     const auto focus=position(column_);
@@ -224,7 +229,7 @@ void TraceCanvas::paintEvent(QPaintEvent*) {
     painter.setPen(QPen(QColor(20,140,180),1.5,solid?Qt::SolidLine:Qt::DashLine));
     painter.drawLine(QPointF(px,0),QPointF(px,viewport()->height()-20));
     // Sticky row labels sit above residues, quality and caret graphics.
-    painter.fillRect(QRect(0,0,labelGutter_,50),Qt::white);painter.setPen(Qt::darkGray);
+    painter.fillRect(QRect(0,0,labelGutter_,50),palette().color(QPalette::Base));painter.setPen(palette().color(QPalette::Text));
     painter.drawText(5,12,"Current:");painter.drawText(5,30,"Imported:");painter.drawText(5,45,"Original Q:");
 }
 std::vector<TraceCanvas::Label> TraceCanvas::current_labels()const {
@@ -411,7 +416,7 @@ ChromatogramPanel::ChromatogramPanel(QWidget* parent):QWidget(parent) {
     }
     auto* zoom=new QSpinBox(this);zoom->setObjectName("traceZoom");zoom->setRange(25,400);zoom->setSingleStep(25);zoom->setValue(100);zoom->setSuffix("%");zoom->setToolTip("Horizontal trace zoom; original samples remain unchanged.");
     controls->addWidget(new QLabel("Zoom",this));controls->addWidget(zoom);
-    auto* gain=new QSpinBox(this);gain->setObjectName("traceGain");gain->setRange(50,400);gain->setSingleStep(25);gain->setValue(100);gain->setSuffix("%");gain->setToolTip("Display amplitude gain; original signal remains unchanged.");controls->addWidget(new QLabel("Gain",this));controls->addWidget(gain);
+    gain_=new QSpinBox(this);auto* gain=gain_;gain->setObjectName("traceGain");gain->setRange(10,1000);gain->setSingleStep(10);gain->setValue(100);gain->setSuffix("%");gain->setToolTip("Adjust this chromatogram’s display gain. Each trace keeps its own gain in the session.");controls->addWidget(new QLabel("Gain",this));controls->addWidget(gain);
     auto* spacing=new QComboBox(this);spacing->setObjectName("traceSpacing");spacing->addItems({"Sample spacing","Alignment spacing"});
     spacing->setToolTip("Sample spacing shows original coordinates. Alignment spacing stretches/compresses display intervals to current alignment columns; original evidence stays unchanged.");controls->addWidget(spacing);
     connect(spacing,qOverload<int>(&QComboBox::currentIndexChanged),this,[this](int index){canvas_->set_alignment_spacing(index==1);});
@@ -420,7 +425,13 @@ ChromatogramPanel::ChromatogramPanel(QWidget* parent):QWidget(parent) {
     canvas_=new TraceCanvas(this);layout->addWidget(canvas_,1);
     position_=new QLabel(this);position_->setObjectName("tracePosition");position_->setWordWrap(true);layout->addWidget(position_);
     connect(zoom,qOverload<int>(&QSpinBox::valueChanged),canvas_,&TraceCanvas::set_zoom);
-    connect(gain,qOverload<int>(&QSpinBox::valueChanged),canvas_,&TraceCanvas::set_gain);
+    connect(gain,qOverload<int>(&QSpinBox::valueChanged),this,[this](int value){
+        if (!gainKey_.isEmpty()) {
+            if (value==100) gains_.remove(gainKey_);
+            else gains_.insert(gainKey_,value);
+        }
+        canvas_->set_gain(value);
+    });
     connect(choices_,qOverload<int>(&QComboBox::currentIndexChanged),this,[this]{
         choose_sequence(choices_->currentData().toULongLong());
         if (const auto* row=current_row()) { update_position(0);if (cell_requested) cell_requested(row->id,column_offset()); }
@@ -433,7 +444,12 @@ ChromatogramPanel::ChromatogramPanel(QWidget* parent):QWidget(parent) {
 }
 void ChromatogramPanel::set_residue_palette(ResiduePalette palette,const CustomResidueColors& colors){
     canvas_->set_residue_palette(palette,colors);QString legend;
-    for(char base:std::string("ACGT"))legend+=QString("<span style='color:%1'>%2</span>  ").arg(residue_ink(base,palette,&colors).name()).arg(QChar(base));
+    const auto background=legend_->palette().color(QPalette::Window);
+    for(char base:std::string("ACGT")){
+        auto color=residue_ink(base,palette,&colors);
+        if (background.lightness()<128) color=on_dark(color,background);
+        legend+=QString("<span style='color:%1'>%2</span>  ").arg(color.name()).arg(QChar(base));
+    }
     legend_->setText(legend);legend_->setToolTip(palette_label(palette));
 }
 bool ChromatogramPanel::has_traces()const {return choices_->count()!=0;}
@@ -445,6 +461,7 @@ void ChromatogramPanel::set_document(Document* document) {
     const auto previous=canvas_->sequence_id();
     const auto column=canvas_->focused_column()+column_offset();
     const bool same=document_==document;
+    if (!same) gains_.clear();
     document_=document;state_=document?document->state_id():0;
     displayed_.reset();
     {
@@ -482,8 +499,24 @@ void ChromatogramPanel::display_at(SequenceId id,std::size_t column) {
 }
 void ChromatogramPanel::update_row() {
     const auto* row=current_row();canvas_->set_sequence(row);
-    if(!row){source_->clear();source_->setToolTip({});position_->clear();return;}
+    if(!row){gainKey_.clear();gain_->setEnabled(false);source_->clear();source_->setToolTip({});position_->clear();return;}
     const auto& traceData=*row->trace->original;
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    hash.addData(QByteArray::number(static_cast<qulonglong>(row->id)));
+    hash.addData(QByteArray(1,'\0'));
+    hash.addData(QByteArray::fromStdString(traceData.sourcePath));
+    hash.addData(QByteArray(1,'\0'));
+    hash.addData(QByteArray::fromStdString(traceData.sampleName));
+    hash.addData(QByteArray(1,'\0'));
+    hash.addData(QByteArray::fromStdString(traceData.calls));
+    hash.addData(QByteArray::number(static_cast<qulonglong>(traceData.channels.front().size())));
+    gainKey_=QString::fromLatin1(hash.result().toHex());
+    {
+        const QSignalBlocker blocker(gain_);
+        gain_->setEnabled(true);
+        gain_->setValue(gains_.value(gainKey_,100));
+        canvas_->set_gain(gain_->value());
+    }
     source_->setText(QString("%1 · %2 base calls · %3 signal samples/channel · %4 · original signal")
         .arg(QFileInfo(QString::fromUtf8(traceData.sourcePath.c_str())).fileName()).arg(static_cast<qulonglong>(traceData.calls.size()))
         .arg(static_cast<qulonglong>(traceData.channels[0].size())).arg(row->trace->reversed?"reverse complement":"forward"));
@@ -492,6 +525,19 @@ void ChromatogramPanel::update_row() {
             source_->setText(QString::fromStdString(part.name)+" · "+source_->text());
     source_->setToolTip(QString::fromUtf8(traceData.sourcePath.c_str())+"\nSample: "+QString::fromUtf8(traceData.sampleName.c_str())+QString("\nImported ABIF call/peak set: %1\nSignal samples are amplitude measurements in each of the four channels.\nSave a .kleio session to retain traces; FASTA export stores sequence text only.").arg(traceData.callSet));
     update_position(canvas_->focused_column());
+}
+QJsonObject ChromatogramPanel::gain_state() const {
+    QJsonObject state;
+    for (auto it=gains_.cbegin();it!=gains_.cend();++it) state.insert(it.key(),it.value());
+    return state;
+}
+void ChromatogramPanel::restore_gains(const QJsonObject& state) {
+    gains_.clear();
+    for (auto it=state.begin();it!=state.end();++it) {
+        const auto value=it.value().toInt(100);
+        if (it.key().size()==64 && value>=10 && value<=1000 && value!=100) gains_.insert(it.key(),value);
+    }
+    if (displayed_) update_row();
 }
 void ChromatogramPanel::update_position(std::size_t column) {
     if(current_row()){canvas_->focus_column(column,false);position_->setText(position_text(canvas_->position(column),column));}

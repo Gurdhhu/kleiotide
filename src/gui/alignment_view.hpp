@@ -35,13 +35,14 @@ public:
     void clear_residue_selection(){nameSelectionFocus_=false;caretId_.reset();clear_fragment();viewport()->update();}
     void reveal_first_selected();
     bool has_base_selection() const;
-    void highlight_selected_bases(bool highlight);
+    void highlight_selected_bases(bool highlight,const QColor& color={});
+    void choose_base_highlight();
+    void set_rigid_tail(bool enabled) { rigidTail_=enabled; }
+    void refresh_theme() { clear_render_cache();viewport()->update(); }
     void mark_low_quality(unsigned threshold,const std::optional<std::unordered_set<SequenceId>>& rows,
                           const std::vector<PartitionId>& partitions={});
-    void set_base_highlight_color(const QColor& color){baseHighlightColor_=color;viewport()->update();}
     void clear_base_highlights();
     bool base_highlighted(const Sequence& row, std::size_t column) const;
-    QJsonArray base_highlight_state() const;
     void restore_base_highlights(const QJsonArray& state);
     void slide_fragment(std::int64_t distance);
     void fill_fragment(char symbol);
@@ -145,7 +146,7 @@ private:
     bool on_name_border(int x) const { return std::abs(x-(nameWidth_-1))<=4; }
     void ensure_render_cache();
     void clear_render_cache();
-    enum class TileStyle { Normal, DarkText, Inverted };
+    enum class TileStyle { Normal, DarkText, Inverted, MarkedText };
     const QPixmap& row_tile(const Sequence& row,std::size_t tile,TileStyle style);
     Document* document_ = nullptr;
     Mode mode_ = Mode::View;
@@ -213,7 +214,8 @@ private:
     std::array<QPixmap, 128> glyphs_;
     std::array<QPixmap, 128> invertedGlyphs_,invertedDotGlyphs_;
     std::array<QPixmap, 128> maskGlyphs_;
-    std::array<QPixmap, 128> plainGlyphs_,dotGlyphs_,searchGlyphs_;
+    std::array<QPixmap, 128> plainGlyphs_,dotGlyphs_,searchGlyphs_,markedGlyphs_;
+    bool rigidTail_=false;
     QPixmap oversizedTile_;
     qreal cacheDpr_ = 0;
     std::uint64_t cacheState_ = 0;

@@ -1,5 +1,6 @@
 #include "core/concatenation.hpp"
 #include "core/fasta.hpp"
+#include "core/merge.hpp"
 #include "core/row_selection.hpp"
 #include "core/session.hpp"
 #include "core/translation.hpp"
@@ -196,6 +197,24 @@ int main() try {
     while (!translation.step(result)) {}
     for (const auto& codon : translation.result().map.codons)
         require(codon.first()>=result.partition_range(2).start,"Translation crossed the partition boundary.");
+    Document joined;
+    joined.load({{"one","A~~TG~AC"},{"two","A~~~~CCC"}});
+    joined.split_partition(5,"first","second");
+    const auto plan=plan_sequence_merge(joined,{1,2},{});
+    require(plan.symbols.size()==8&&plan.gapConflicts==0,
+            "Partitioned merge treated terminal gaps as internal across a boundary.");
+    const auto consensus=apply_sequence_merge(joined,plan,"merged");
+    require(joined.sequence(consensus).symbols.text()==plan.symbols&&joined.partitions().size()==2,
+            "The merged row retains the full partition layout.");
+    joined.undo();
+    joined.set_all_gaps_locked(true);
+    require(joined.sequence(1).symbols.text()=="A--TG-AC"&&joined.sequence(2).symbols.text()=="A----CCC",
+            "The lock snapshot updates every partition.");
+    joined.undo();
+    require(joined.sequence(1).symbols.text()=="A~~TG~AC","Undo restores all gap states in one step.");
+    require(joined.slide({1},0,1,1,true)==1&&joined.sequence(1).symbols.text()=="~A~~TG~AC",
+            "Rigid downstream slide preserves spacing and moves the next partition intact.");
+    joined.undo();
     std::cout<<"Concatenation, partition transactions, traces and session format verified.\n";
     return 0;
 } catch (const std::exception& error) {

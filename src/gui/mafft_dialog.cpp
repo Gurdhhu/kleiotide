@@ -30,7 +30,7 @@ QLabel* mafft_download_note(QWidget* parent) {
 #else
     const QString url="https://mafft.cbrc.jp/alignment/software/";
 #endif
-    auto* note=new QLabel("Install MAFFT separately: <a href=\""+url+"\">Download MAFFT</a>.",parent);
+    auto* note=new QLabel("Install MAFFT separately: <a href=\""+url+"\">Download MAFFT</a>.<br>If you use MAFFT, cite <a href=\"https://doi.org/10.1093/molbev/mst010\">Katoh &amp; Standley (2013)</a>.",parent);
     note->setObjectName("mafftDownload");note->setWordWrap(true);note->setOpenExternalLinks(true);note->setToolTip("Open the official MAFFT download and installation page.");return note;
 }
 std::optional<MafftConfiguration> choose_mafft(QWidget* parent,std::optional<Document::ColumnRange> range,std::optional<MafftTemplateRequest> request,bool selectedOnly,RowKind molecule){

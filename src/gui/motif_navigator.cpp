@@ -5,6 +5,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QSpinBox>
 #include <QPushButton>
 #include <QVBoxLayout>
 #include <QtConcurrent/QtConcurrentRun>
@@ -29,6 +30,13 @@ MotifNavigator::MotifNavigator(QWidget* parent):QWidget(parent){
     excludeNOnly_=new QCheckBox("Exclude N-only matches",this);excludeNOnly_->setObjectName("motifExcludeNOnly");excludeNOnly_->setToolTip("Exclude intervals whose non-gap symbols are all N (case-insensitive). Mixed matches and gap-only matches remain. Applies to literal and regex searches on both strands.");
     for(auto* box:{ignoreGaps_,reverse_,compatible_,regex_,wrap_,excludeNOnly_})options->addWidget(box);
     options->addStretch();
+    auto* label=new QLabel("Mismatches allowed",this);
+    mismatches_=new QSpinBox(this);
+    mismatches_->setObjectName("motifMismatches");
+    mismatches_->setToolTip("Maximum substitutions in a literal match. With Ignore gaps enabled, gaps count toward neither the motif length nor mismatches.");
+    label->setBuddy(mismatches_);
+    top->insertWidget(3,label);
+    top->insertWidget(4,mismatches_);
     cancel_=new QPushButton("Cancel search",this);cancel_->setObjectName("motifCancel");options->addWidget(cancel_);
     counts_=new QLabel("No completed search",this);counts_->setObjectName("motifCounts");counts_->setTextFormat(Qt::PlainText);counts_->setToolTip("Total counts unique aligned intervals. A both-strand interval contributes to Forward and Reverse, but only once to Total.");layout->addWidget(counts_);
     result_=new QLabel("Find selects the first match. Click Find again for the next match, or Previous to go back.",this);result_->setObjectName("motifResult");result_->setWordWrap(true);result_->setTextFormat(Qt::PlainText);layout->addWidget(result_);
@@ -39,7 +47,19 @@ MotifNavigator::MotifNavigator(QWidget* parent):QWidget(parent){
     connect(scope_,&QCheckBox::toggled,this,[this]{invalidate("Search scope changed. Choose Find.");});
     for(auto* box:{ignoreGaps_,reverse_,compatible_,excludeNOnly_})connect(box,&QCheckBox::toggled,this,[this]{invalidate("Search settings changed. Choose Find.");});
     connect(regex_,&QCheckBox::toggled,this,[this]{invalidate("Search syntax changed. Choose Find.");});
+    connect(mismatches_,&QSpinBox::valueChanged,this,[this]{invalidate("Mismatch limit changed. Choose Find.");});
+    connect(query_,&QLineEdit::textChanged,this,[this]{update_mismatch_limit();});
+    connect(ignoreGaps_,&QCheckBox::toggled,this,[this]{update_mismatch_limit();});
+    update_mismatch_limit();
     update_controls();
+}
+void MotifNavigator::update_mismatch_limit() {
+    int length=0;
+    for (const auto c:query_->text()) {
+        if (c.isSpace() || (ignoreGaps_->isChecked() && (c=='.'||c=='~'||c=='-'))) continue;
+        ++length;
+    }
+    mismatches_->setMaximum(length);
 }
 MotifNavigator::~MotifNavigator(){cancel();}
 void MotifNavigator::cancel(){if(cancelled_)cancelled_->store(true);}
@@ -49,6 +69,7 @@ void MotifNavigator::update_controls(){
     const bool ready=available_&&!searching_;
     for(auto* control:std::initializer_list<QWidget*>{query_,scope_,ignoreGaps_,reverse_,compatible_,regex_,wrap_,excludeNOnly_})control->setEnabled(ready);
     compatible_->setEnabled(ready&&!regex_->isChecked());
+    mismatches_->setEnabled(ready&&!regex_->isChecked());
     for(auto* button:{find_,previous_})button->setEnabled(ready&&!query_->text().trimmed().isEmpty());
     cancel_->setEnabled(searching_);
 }
@@ -85,7 +106,7 @@ void MotifNavigator::search(bool backwards){
         else{if(current_+1<index_->total)++current_;else if(wrap_->isChecked()){current_=0;wrapped=true;}else{result_->setText("No next match; wrap is off. Current match retained.");return;}}
         show_current(wrapped);return;}
     const auto snapshot=document_;const auto revision=revision_;const bool regex=regex_->isChecked(),excludeNOnly=excludeNOnly_->isChecked();
-    const MotifOptions options{ignoreGaps_->isChecked(),reverse_->isChecked(),!regex&&compatible_->isChecked()};
+    const MotifOptions options{ignoreGaps_->isChecked(),reverse_->isChecked(),!regex&&compatible_->isChecked(),regex?0u:static_cast<unsigned>(mismatches_->value())};
     std::optional<std::vector<SequenceId>> scope;if(scope_->isChecked())scope=selected_;
     cancelled_=std::make_shared<std::atomic_bool>(false);const auto token=cancelled_;
     searching_=true;result_->setText("Searching…");update_controls();if(searching_changed)searching_changed(true);

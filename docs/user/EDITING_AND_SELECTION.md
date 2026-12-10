@@ -18,4 +18,9 @@ Sequence → Select offers groups, representatives, molecule types, traces, all/
 
 ## Motif navigation
 
-Find motif, Find next motif and Find previous motif remain together in their own Edit section. In the motif bar, **Find** starts at the first match after you change the motif, search options or alignment. Press **Find** again to advance through the same matches. **Previous** steps back through them. Check **Limit to selected sequences** to search only the selected names. It is unchecked when you open a new window. Literal and regular-expression searches stay within each partition.
+Find motif, Find next motif and Find previous motif remain together in their own Edit section. In the motif bar, **Find** starts at the first match after you change the motif, search options or alignment. Press **Find** again to advance through the same matches. **Previous** steps back through them. Check **Limit to selected sequences** to search only the selected names. It is unchecked when you open a new window. Literal and regular-expression searches stay within each partition. For a literal motif, set **Mismatches allowed** to include matches with that many substitutions. When **Ignore gaps** is on, gaps do not count as motif positions.
+
+
+## Gap controls
+
+**Lock all gaps** and **Unlock all gaps** apply to the current alignment once. You can still change individual gap locks afterwards. Turn on **Move downstream sequence as a locked block** to preserve the spacing from the start of the selected block to the end of the sequence or active partition while sliding it.

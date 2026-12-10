@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.31.3 — testing
+
+- Add dark mode in Appearance and on the toolbar. Add toolbar controls for locking or unlocking all gaps and for moving the downstream sequence as a block.
+- Move multiple selected partitions together and merge selected aligned nucleotide sequences across all partitions. Show the extracted identifier when configuring name matching for concatenation or trace linking.
+- Allow a configurable number of substitutions in literal motif searches. Keep gap and partition behavior consistent with exact searches.
+- Set chromatogram gain from 10% to 1000% independently for each trace. Save trace gains and panel heights in native sessions and preserve panel heights during checkpoints.
+- Choose separate colors for manual cell highlights. Save those colors in native sessions, retain the usual residue lettering, and confirm before clearing all highlighting. Automatic column shading keeps its own color.
+- Clear paths to removed managed tools, show external-tool citation links, adjust the NCBI BLAST footer, and use white lettering on black for stop codons.
+- Add the Ko-fi link in About and GitHub Sponsors configuration, and document AI assistance in README.
+
 ## 0.31.2 — testing
 
 - Highlight the active partition in a compact alignment header and in the overview. Moving a block past its partition’s right edge adds open gap columns and shifts downstream partitions. Undo and Redo reveal the edited row and columns.

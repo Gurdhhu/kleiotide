@@ -102,7 +102,7 @@ std::shared_ptr<const TraceLink> read_link(Reader& r,std::shared_ptr<const Chrom
 void write_session(std::ostream& output,const Document& d,std::string_view view,std::string_view report,const std::function<bool()>& cancelled){
     if(cancelled&&cancelled())throw std::runtime_error("Session write cancelled.");
     std::map<const Chromatogram*,std::size_t> indices;std::vector<std::shared_ptr<const Chromatogram>> traces;
-    bool withLayout=!d.partitions().empty(),withHistory=false;
+    bool withLayout=!d.partitions().empty(),withHistory=false,withColors=false;
     const auto register_link=[&](const auto& link) {
         if (!link) return;
         if (!indices.contains(link->original.get())) {
@@ -117,12 +117,13 @@ void write_session(std::ostream& output,const Document& d,std::string_view view,
         validate_protein_layout(row);
         validate_trace(row);
         register_link(row.trace);
-        withLayout=withLayout || !row.traceSpans.empty();
+        withLayout=withLayout || !row.traceSpans.empty() || !row.cellMarks.empty();
+        withColors=withColors || std::any_of(row.cellMarks.begin(),row.cellMarks.end(),[](const auto& mark){return mark.color!=0;});
         for (const auto& span : row.traceSpans) register_link(span.link);
     }
     if (d.rows().size()>1000000 || traces.size()>1000000 || d.partitions().size()>100000)
         throw std::runtime_error("Too many session rows, traces or partitions.");
-    const auto version=withLayout?session_version:withHistory?session_trace_history_version:session_base_version;
+    const auto version=withColors?session_version:withLayout?session_layout_version:withHistory?session_trace_history_version:session_base_version;
     Writer w(output,cancelled);
     w.bytes(session_magic.data(),session_magic.size());
     w.number(version,4);w.number(d.next_sequence_id());w.text(view,small);w.text(report,16*small);
@@ -146,7 +147,7 @@ void write_session(std::ostream& output,const Document& d,std::string_view view,
                 write_link(w,*span.link,true);
             }
             w.number(row.cellMarks.size());
-            for (const auto& mark : row.cellMarks) { w.number(mark.start);w.number(mark.end); }
+            for (const auto& mark : row.cellMarks) { w.number(mark.start);w.number(mark.end);if(withColors)w.number(mark.color,4); }
         }
     }
     if (withLayout) {
@@ -159,7 +160,7 @@ void write_session(std::ostream& output,const Document& d,std::string_view view,
 }
 Session read_session(std::istream& input){
     Reader r(input);std::array<char,8> magic{};r.bytes(magic.data(),magic.size());if(std::string_view(magic.data(),8)!=session_magic)throw std::runtime_error("Not a Kleiotide session.");
-    const auto version=static_cast<std::uint32_t>(r.number(4));if(version<1||version>session_version)throw std::runtime_error("Unsupported Kleiotide session version "+std::to_string(version)+". This application reads versions 1–8.");
+    const auto version=static_cast<std::uint32_t>(r.number(4));if(version<1||version>session_version)throw std::runtime_error("Unsupported Kleiotide session version "+std::to_string(version)+". This application reads versions 1–9.");
     const auto next=r.number();Session result;result.formatVersion=version;result.viewState=r.text(small);result.alignmentReport=r.text(16*small);
     std::vector<SequenceGroup> groups;GroupId nextGroup=1;
     if(version>=3){const auto count=r.count(100000);nextGroup=r.number();for(std::size_t i=0;i<count;++i){SequenceGroup g;g.id=r.number();g.name=r.text(small);g.color=static_cast<std::uint32_t>(r.number(4));groups.push_back(std::move(g));}}
@@ -195,7 +196,8 @@ Session read_session(std::istream& input){
             }
             const auto marks=r.count(maxCalls);
             for (std::size_t j=0;j<marks;++j)
-                row.cellMarks.push_back({r.count(row.symbols.size()),r.count(row.symbols.size())});
+                row.cellMarks.push_back({r.count(row.symbols.size()),r.count(row.symbols.size()),
+                    version>=9?static_cast<std::uint32_t>(r.number(4)):0});
         }
         records.push_back(std::move(row));
     }

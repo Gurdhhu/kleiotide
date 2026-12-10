@@ -229,7 +229,8 @@ int main(int argc,char** argv) {
         check(document.state_id()==beforeDrag && view->fragment()->start==3,"Undo returns to the original fragment and boundary.");
 
         view->select_ids({1,2});
-        check(!child<QAction>(result,"mergeSelectedSequences")->isEnabled(),"Partitioned row merge is disabled");
+        check(child<QAction>(result,"mergeSelectedSequences")->isEnabled(),"Partitioned aligned merge is enabled");
+        check(!child<QAction>(result,"findOverlapAndMerge")->isEnabled(),"Partitioned overlap merge is disabled");
         if (argc>=3) {
             const auto fixture=QString::fromLocal8Bit(argv[2]);
             QAction *align=nullptr,*alignSelected=nullptr;

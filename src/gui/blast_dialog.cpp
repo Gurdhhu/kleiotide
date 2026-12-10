@@ -388,6 +388,9 @@ public:
         "contact occurs until submission confirmation.");
     resultsLayout->addWidget(details);
     auto *buttons = new QDialogButtonBox;
+    auto *resumeRow = new QHBoxLayout;
+    outer->addLayout(resumeRow);
+    resumeRow->addStretch();
     auto *actions = new QHBoxLayout;
     outer->addLayout(actions);
     auto *openWeb = new QPushButton("Open NCBI BLAST and copy query");
@@ -395,7 +398,7 @@ public:
     openWeb->setToolTip("Copy ungapped FASTA with original names and duplicate sequences. Paste it into the NCBI nucleotide BLAST page to search in your browser.");
     actions->addWidget(openWeb);
     actions->addStretch();
-    actions->addWidget(buttons);
+
     connect(openWeb, &QPushButton::clicked, this, [this] {
       const auto fasta = blast_web_fasta(*source, query_ids());
       if (fasta.isEmpty()) {
@@ -406,19 +409,25 @@ public:
       if (!QDesktopServices::openUrl(QUrl("https://blast.ncbi.nlm.nih.gov/Blast.cgi?PAGE_TYPE=BlastSearch")))
         QMessageBox::information(this, "Open NCBI BLAST", "The FASTA query was copied. Open NCBI nucleotide BLAST in your browser and paste it into the query box.");
     });
-    start = buttons->addButton("Search NCBI", QDialogButtonBox::ActionRole);
+    start = new QPushButton("Search NCBI");
     start->setObjectName("blastStart");
-    resume = buttons->addButton("Resume job…", QDialogButtonBox::ActionRole);
+    resume = new QPushButton("Resume job…");
+    resumeRow->addWidget(resume);
     resume->setObjectName("blastResume");
     saveJob =
         buttons->addButton("Save job copy…", QDialogButtonBox::ActionRole);
     fetch = buttons->addButton("Fetch GenBank metadata",
                                QDialogButtonBox::ActionRole);
     fetch->setObjectName("blastMetadata");
-    saveTable = buttons->addButton("Save table…", QDialogButtonBox::ActionRole);
+    saveTable = new QPushButton("Save table…");
     saveTable->setObjectName("blastSaveTable");
-    cancel = buttons->addButton("Close", QDialogButtonBox::RejectRole);
+    cancel = new QPushButton("Close");
     cancel->setObjectName("blastCancel");
+    actions->addWidget(start);
+    actions->addWidget(saveTable);
+    actions->addWidget(cancel);
+    saveTable->setVisible(tabs->currentIndex()==1);
+    connect(tabs,&QTabWidget::currentChanged,this,[this](int index){saveTable->setVisible(index==1);});
     fetch->setEnabled(false);
     saveTable->setEnabled(false);
     saveJob->setEnabled(false);
@@ -430,17 +439,11 @@ public:
     openRid->setObjectName("blastOpenRid");
     openRid->setEnabled(false);
     auto *recordsRow = new QWidget;auto* recordsGrid=new QGridLayout(recordsRow);recordsGrid->setContentsMargins(0,0,0,0);int recordIndex=0;
-    auto *exportRow = new QDialogButtonBox;
     for (auto *button : {fetch, saveJob, saveReport, openRid}) {
       buttons->removeButton(button);
       recordsGrid->addWidget(button,recordIndex/2,recordIndex%2);++recordIndex;
     }
-    for (auto *button : {saveTable}) {
-      buttons->removeButton(button);
-      exportRow->addButton(button, QDialogButtonBox::ActionRole);
-    }
     resultsLayout->addWidget(recordsRow);
-    resultsLayout->addWidget(exportRow);
     if (auto *screen = this->screen()) {
       const auto size = screen->availableGeometry().size();
       resize(std::min(680, std::max(360, size.width() - 48)),

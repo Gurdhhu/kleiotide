@@ -1,3 +1,4 @@
+#include "gui/sequence_identifier.hpp"
 #include "gui/partitions_dialog.hpp"
 #include "core/session.hpp"
 #include "core/translation.hpp"
@@ -48,6 +49,7 @@
 #include <fstream>
 #include <limits>
 #include <sstream>
+#include <unordered_set>
 
 namespace kleiotide {
 namespace {
@@ -373,7 +375,7 @@ public:
         mode_->addItems({"Exact sequence names","Identifier within sequence name","Mapping table"});
         mode_->setToolTip("Use the full name, a field within the name, or a table to identify the same sample across files.");
         form->addRow("Match samples by",mode_);
-        separator_=new QComboBox(this);separator_->setObjectName("identifierSeparator");separator_->addItems({"Whitespace","Underscore","Custom separator"});
+        separator_=new QComboBox(this);separator_->setObjectName("identifierSeparator");separator_->addItems({"Whitespace","Underscore","Custom separator"});separator_->setCurrentIndex(1);
         custom_=new QLineEdit(this);custom_->setObjectName("customIdentifierSeparator");
         custom_->setAccessibleName("Literal separator");
         separator_->setSizeAdjustPolicy(QComboBox::AdjustToContents);
@@ -393,6 +395,11 @@ public:
         identifierLayout->addWidget(new QLabel("Field number",this));identifierLayout->addWidget(field_);
         identifierLayout->addStretch();
         form->addRow("Field separator",identifier_);
+        identifierPreview_=new QLabel(this);
+        identifierPreview_->setObjectName("identifierPreview");
+        identifierPreview_->setTextFormat(Qt::RichText);
+        identifierPreview_->setWordWrap(true);
+        form->addRow("Identifier preview",identifierPreview_);
         tableOptions_=new QWidget(this);auto* options=new QHBoxLayout(tableOptions_);options->setContentsMargins(0,0,0,0);
         auto* load=new QPushButton("Load TSV, CSV or XLSX…",this);
         auto* configure=new QPushButton("Choose columns…",this);
@@ -640,7 +647,10 @@ private:
         for (std::size_t i=0;i<inputs.size();++i) mappingCols_[inputs[i].key]=boxes[i]->currentIndex();
     }
     void refresh(bool reload) {
-        form_->setRowVisible(identifier_,mode_->currentIndex()==1);
+        const bool identifying=mode_->currentIndex()==1;
+        form_->setRowVisible(identifier_,identifying);
+        identifierPreview_->clear();
+        form_->setRowVisible(identifierPreview_,false);
         const bool literal=separator_->currentIndex()==2;
         customLabel_->setVisible(literal);custom_->setVisible(literal);
         form_->setRowVisible(tableOptions_,mode_->currentIndex()==2);
@@ -652,6 +662,30 @@ private:
         notice_->hide();inputs_.clear();
         if (reload) { load_inputs();return; }
         if (loading_) { show_notice("Reading input alignments…",false,true);return; }
+        if (identifying && list_->count()) {
+            QStringList samples;
+            for (int i=0;i<std::min(3,list_->count());++i) {
+                const auto* item=list_->item(i);
+                const auto source=leaves_.value(item->data(leafKey).toString()).document;
+                if (!source) continue;
+                QStringList names;
+                for (const auto& row:source->rows()) {
+                    if (row.kind!=molecule()) continue;
+                    const auto name=label(row.name);
+                    const auto found=identifier_range(name,separator_->currentIndex(),custom_->text(),field_->value()-1);
+                    names<<(found?name.left(found->start).toHtmlEscaped()+
+                        "<span style='background-color:#b5dcfc;color:#153a58'>"+name.mid(found->start,found->length).toHtmlEscaped()+
+                        "</span>"+name.mid(found->start+found->length).toHtmlEscaped():
+                        name.toHtmlEscaped()+" <i>(no identifier)</i>");
+                    if (names.size()==3) break;
+                }
+                samples<<QString("<b>%1</b> · %2").arg(item->text().toHtmlEscaped(),names.join(" · "));
+            }
+            if (!samples.empty()) {
+                identifierPreview_->setText(samples.join("<br>"));
+                form_->setRowVisible(identifierPreview_,true);
+            }
+        }
         if (list_->count()<2) { show_notice("Add at least two partitions to preview the alignment.",false,true);return; }
         try {
             const auto orderedInputs=ordered();
@@ -663,12 +697,8 @@ private:
                 const auto token=custom_->text();
                 const auto position=field_->value()-1;
                 if (separator==2 && token.isEmpty()) throw std::invalid_argument("Enter a custom separator.");
-                const QRegularExpression whitespace("\\s+",QRegularExpression::UseUnicodePropertiesOption);
-                extractor=[separator,token,position,whitespace](std::size_t,std::string_view name) {
-                    const auto text=QString::fromUtf8(name.data(),name.size());
-                    const auto fields=separator==0?text.split(whitespace,Qt::SkipEmptyParts):
-                        text.split(separator==1?QString("_"):token,Qt::KeepEmptyParts);
-                    return fields.value(position).trimmed().toStdString();
+                extractor=[separator,token,position](std::size_t,std::string_view name) {
+                    return identifier_text(QString::fromUtf8(name.data(),name.size()),separator,token,position).toStdString();
                 };
             } else if (mode_->currentIndex()==2) {
                 if (table_.empty() || outputColumn_<0) throw std::invalid_argument("Load a mapping table and choose columns.");
@@ -716,7 +746,7 @@ private:
     QFormLayout* form_;
     QWidget *identifier_,*tableOptions_;
     QCheckBox* minimumEnabled_;
-    QLabel *notice_,*customLabel_;
+    QLabel *notice_,*customLabel_,*identifierPreview_;
     CoverageTables* coverage_;
     QPushButton *open_,*export_;
     QHash<QString,Leaf> leaves_;
@@ -825,13 +855,16 @@ bool manage_partitions_dialog(QWidget* parent,Document& document,std::optional<s
     const auto refresh=[&]{
         refreshCoverage();
         const auto previous=list.currentItem()?list.currentItem()->data(Qt::UserRole).toULongLong():0;
+        QSet<PartitionId> selected;
+        for (auto* item:list.selectedItems()) selected.insert(item->data(Qt::UserRole).toULongLong());
         list.clear();
         for (const auto& part : preview.partitions()) {
             const auto range=preview.partition_range(part.id);
             auto* item=new QListWidgetItem(QString("%1 · %2 · %3 columns")
                 .arg(label(part.name),coordinates(range.start,range.width)).arg(range.width),&list);
             item->setData(Qt::UserRole,QVariant::fromValue<qulonglong>(part.id));
-            if (part.id==previous) list.setCurrentItem(item);
+            if (part.id==previous) list.setCurrentItem(item,QItemSelectionModel::NoUpdate);
+            item->setSelected(selected.contains(part.id));
         }
     };
     const auto id=[&]{return list.currentItem()?list.currentItem()->data(Qt::UserRole).toULongLong():0;};
@@ -847,11 +880,17 @@ bool manage_partitions_dialog(QWidget* parent,Document& document,std::optional<s
         return ok?std::optional<std::string>(value.toStdString()):std::nullopt;
     };
     const auto move=[&](int by) {
-        const auto row=list.currentRow();
-        if (row<0 || row+by<0 || row+by>=list.count()) return;
+        const auto selection=list.selectedItems();
+        std::unordered_set<PartitionId> selected;
+        for (auto* item:selection) selected.insert(item->data(Qt::UserRole).toULongLong());
         std::vector<PartitionId> order;
         for (const auto& part:preview.partitions()) order.push_back(part.id);
-        std::swap(order[row],order[row+by]);preview.reorder_partitions(order);
+        const auto n=static_cast<int>(order.size());
+        for (int i=by<0?1:n-2; i>=0 && i<n; i-=by) {
+            const int target=i+by;
+            if (selected.contains(order[i]) && !selected.contains(order[target])) std::swap(order[i],order[target]);
+        }
+        preview.reorder_partitions(order);
     };
     action("Move up","Move the current partition and its columns one position earlier.",[&]{move(-1);});
     action("Move down","Move the current partition and its columns one position later.",[&]{move(1);});

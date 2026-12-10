@@ -159,11 +159,31 @@ QIcon view_icon(int kind,ResiduePalette palette=ResiduePalette::Classic,const Cu
             auto f=QFontDatabase::systemFont(QFontDatabase::FixedFont);f.setPixelSize(8);f.setBold(true);p.setFont(f);
             const auto colors=palette_colors(palette,custom);for(int i=0;i<3;++i){p.setPen(colors[i]);p.drawText(QRect(i*5,8,6,11),Qt::AlignCenter,QString(QChar::fromLatin1("ACG"[i])));}
             p.setPen(QPen(QColor(25,65,105),1.8));p.setBrush(QColor(230,245,255,100));p.drawEllipse(QRectF(3,1,10,10));p.drawLine(QPointF(12,10),QPointF(18,17));
+        } else if (kind==8 || kind==9) {
+            const auto ink=QApplication::palette().color(QPalette::ButtonText);
+            p.setPen(QPen(ink,1.7,Qt::SolidLine,Qt::RoundCap));
+            p.setBrush(Qt::NoBrush);
+            p.drawRoundedRect(QRectF(4,9,12,8),1.2,1.2);
+            p.drawLine(QPointF(10,12),QPointF(10,14));
+            p.drawArc(QRectF(6,3,8,12),0,180*16);
+            p.drawLine(QPointF(14,9),QPointF(14,8));
+            if (kind==8) p.drawLine(QPointF(6,9),QPointF(6,8));
+            else p.drawLine(QPointF(6,7),QPointF(6,6));
+        } else if (kind==10) {
+            p.setPen(QPen(QApplication::palette().color(QPalette::ButtonText),1.4,Qt::SolidLine,Qt::RoundCap));
+            p.drawPolyline(QPolygonF{QPointF(2,7),QPointF(7,7),QPointF(7,4),QPointF(12,10),QPointF(7,16),QPointF(7,13),QPointF(2,13)});
+            p.setBrush(QColor("#80a8cc"));
+            p.drawRoundedRect(QRectF(13,5,5,10),1,1);
+        } else if (kind==11) {
+            auto moon=QPainterPath();moon.addEllipse(QRectF(3,3,14,14));
+            auto cut=QPainterPath();cut.addEllipse(QRectF(8,0,12,12));
+            p.setPen(Qt::NoPen);p.setBrush(QApplication::palette().color(QPalette::ButtonText));
+            p.drawPath(moon.subtracted(cut));
         } else if(kind==7) {
             // Screwdriver and open-ended wrench.
             p.setPen(QPen(QColor("#40566d"),1.8,Qt::SolidLine,Qt::RoundCap));
-            p.drawLine(QPointF(5.5,5.5),QPointF(15.8,16));
-            p.setPen(QPen(QColor("#286394"),3.6,Qt::SolidLine,Qt::RoundCap));
+            p.drawLine(QPointF(5.5,5.5),QPointF(17.2,17.9));
+            p.setPen(QPen(QColor("#286394"),4.5,Qt::SolidLine,Qt::RoundCap));
             p.drawLine(QPointF(2.8,2.8),QPointF(6.6,6.6));
             p.setPen(Qt::NoPen);p.setBrush(QColor("#536174"));
             QPainterPath wrench;wrench.moveTo(2,15);wrench.lineTo(12,5);wrench.lineTo(12,3);
@@ -595,6 +615,15 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), document_(std::ma
     removeEmpty->setObjectName("deleteEmptySequences");
     removeEmpty->setToolTip("Delete nucleotide rows with only gaps, N or ?, and protein rows with only gaps, X or ?.");
     alignment->setToolTipsVisible(true);
+    const auto changeAllGaps=[this](bool locked) {
+        if (busy_ || view_->mode()==AlignmentView::Mode::View) return;
+        try { document_->set_all_gaps_locked(locked);view_->refresh();update_state(); }
+        catch (const std::exception& e) { QMessageBox::warning(this,"Lock or unlock gaps",QString::fromUtf8(e.what())); }
+    };
+    auto* lockAll=action(alignment,"Lock all gaps",{},[changeAllGaps]{changeAllGaps(true);});
+    lockAll->setObjectName("lockAllGaps");
+    auto* unlockAll=action(alignment,"Unlock all gaps",{},[changeAllGaps]{changeAllGaps(false);});
+    unlockAll->setObjectName("unlockAllGaps");
     auto* partitions=menuBar()->addMenu("&Partitions");
     action(partitions,"Concatenate alignments…",{},[this]{
         if (!busy_) if (auto result=concatenate_dialog(this,fastaImport_))
@@ -695,7 +724,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), document_(std::ma
     toolbar->setObjectName("editingToolbar");toolbar->setMovable(false);toolbar->setFloatable(false);
     auto makeSwitch=[&](const char* object,const QString& accessible){
         auto* frame=new QFrame(toolbar);frame->setObjectName(object);frame->setAccessibleName(accessible);
-        frame->setStyleSheet("QFrame { background: #edf1f5; border: 1px solid #aab7c5; border-radius: 7px; } QToolButton { color: #354456; background: transparent; border: 1px solid transparent; border-radius: 4px; padding: 3px 10px; min-width: 30px; } QToolButton:checked { color: white; background: #285b8f; border-color: #285b8f; } QToolButton:!checked:hover { background: #dce5ef; } QToolButton:focus { border-color: #536b85; } QToolButton:disabled { color: #8a929a; } QToolButton:checked:disabled { color: #edf0f3; background: #8294a5; border-color: #8294a5; }");
+        frame->setStyleSheet("QFrame { background: palette(window); border: 1px solid palette(mid); border-radius: 7px; } QToolButton { color: palette(button-text); background: transparent; border: 1px solid transparent; border-radius: 4px; padding: 3px 10px; min-width: 30px; } QToolButton:checked { color: palette(highlighted-text); background: palette(highlight); border-color: palette(highlight); } QToolButton:!checked:hover { background: palette(alternate-base); } QToolButton:focus { border-color: #536b85; } QToolButton:disabled { color: #8a929a; } QToolButton:checked:disabled { color: #edf0f3; background: #8294a5; border-color: #8294a5; }");
         auto* layout=new QHBoxLayout(frame);layout->setContentsMargins(2,2,2,2);layout->setSpacing(0);
         auto* group=new QButtonGroup(frame);group->setExclusive(true);toolbar->addWidget(frame);
         return frame;
@@ -717,6 +746,19 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), document_(std::ma
     auto* editingSwitch=makeSwitch("rewriteInsertSwitch","Overwrite or Insert mode");
     auto* rewriteToggle=addSegment(editingSwitch,"rewriteToggle","Overwrite","Replace the selected single-row fragment. Arrows move the caret; Ctrl+Left/Right slides one column, Shift+Left/Right moves across adjacent open gaps.");
     auto* insertToggle=addSegment(editingSwitch,"insertToggle","Insert","Insert after one selected symbol. Drag selected residues/blocks to slide; Ctrl+Left/Right slides one column, Shift+Left/Right moves across adjacent open gaps.");rewriteToggle->setChecked(true);
+    auto* allGaps=toolbar->addAction(view_icon(9),"Lock or unlock all gaps");
+    allGaps->setObjectName("allGapsToggle");allGaps->setCheckable(true);
+    allGaps->setToolTip("Lock or unlock all existing gaps once. You can still change any gap individually.");
+    connect(allGaps,&QAction::triggered,this,[changeAllGaps,allGaps](bool locked){
+        allGaps->setIcon(view_icon(locked?8:9));
+        changeAllGaps(locked);
+    });
+    connect(lockAll,&QAction::triggered,this,[allGaps]{allGaps->setChecked(true);allGaps->setIcon(view_icon(8));});
+    connect(unlockAll,&QAction::triggered,this,[allGaps]{allGaps->setChecked(false);allGaps->setIcon(view_icon(9));});
+    auto* rigid=toolbar->addAction(view_icon(10),"Move downstream sequence as a locked block");
+    rigid->setObjectName("rigidTailToggle");rigid->setCheckable(true);
+    rigid->setToolTip("When sliding a selection, move all downstream residues and gaps in those rows together inside the active partition.");
+    connect(rigid,&QAction::toggled,view_,&AlignmentView::set_rigid_tail);
     addSpacing("rightClickSpacing");
     auto* gapMode = new QComboBox(toolbar);gapMode->setObjectName("rightClickMode");
     gapMode->addItems({"Right click: menu", "Right click: insert gap", "Right click: delete open gap", "Right click: insert gaps in others", "Right click: delete open gaps in others"});
@@ -748,7 +790,16 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), document_(std::ma
     toolbar->addAction(dots);
     for(const auto& id:{"monochrome","backgrounds"}){auto* option=findChild<QAction*>("residueDisplay."+QString::fromLatin1(id));toolbar->addAction(option);if(auto* button=qobject_cast<QToolButton*>(toolbar->widgetForAction(option)))button->setAccessibleName(option->text());}
     auto* paletteButton=new QToolButton(toolbar);paletteButton->setObjectName("residuePaletteButton");paletteButton->setAccessibleName("Residue palette");paletteButton->setIconSize(QSize(20,20));paletteButton->setMenu(paletteMenu);paletteButton->setPopupMode(QToolButton::InstantPopup);toolbar->addWidget(paletteButton);
-    toolbar->addSeparator();toolbar->addAction(settingsAction);
+    toolbar->addSeparator();
+    auto* darkAction=toolbar->addAction(view_icon(11),"Dark mode");
+    darkAction->setObjectName("darkModeToggle");darkAction->setCheckable(true);
+    darkAction->setToolTip("Toggle dark mode for Kleiotide.");
+    connect(darkAction,&QAction::triggered,this,[this](bool dark){
+        auto prefs=AppSettings::instance().values();prefs.darkMode=dark;
+        QString error;
+        if (!AppSettings::instance().apply(prefs,&error)) QMessageBox::warning(this,"Dark mode",error);
+    });
+    toolbar->addAction(settingsAction);
     auto* stretch=new QWidget(toolbar);stretch->setObjectName("editingToolbarStretch");stretch->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Preferred);auto* stretchAction=toolbar->addWidget(stretch);stretchAction->setObjectName("editingToolbarStretchAction");
     auto* sizeToolbar=addToolBar("Alignment size");sizeToolbar->setObjectName("alignmentSizeToolbar");sizeToolbar->setMovable(false);sizeToolbar->setFloatable(false);sizeToolbar->toggleViewAction()->setVisible(false);sizeToolbar->setSizePolicy(QSizePolicy::Fixed,QSizePolicy::Fixed);
     auto* sizeLabel=new QLabel(sizeToolbar);sizeLabel->setObjectName("alignmentSize");sizeLabel->setAlignment(Qt::AlignRight|Qt::AlignVCenter);sizeLabel->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Preferred);sizeLabel->setContentsMargins(8,0,8,0);sizeLabel->setTextFormat(Qt::PlainText);sizeLabel->setToolTip("Total sequences (including masks and proteins) and alignment columns. Independent of name and residue selections.");sizeToolbar->addWidget(sizeLabel);
@@ -776,6 +827,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), document_(std::ma
             "<b>Suggested citation</b><br>Shchepin, O. (2026). Kleiotide: sequence alignment and chromatogram editor. "
             "Version %1. https://github.com/Gurdhhu/kleiotide<br>"
             "Cite the version used; a DOI can be added when an archived release is available.<br><br>"
+            "<a href=\"https://ko-fi.com/oshchepin\">Support Kleiotide</a><br><br>"
             "Save .kleio sessions to retain metadata and original trace evidence. Use FASTA export for sequence text.")
             .arg(QString::fromLatin1(version)));box.setTextInteractionFlags(Qt::TextBrowserInteraction);for(auto* label:box.findChildren<QLabel*>())label->setOpenExternalLinks(true);box.setStandardButtons(QMessageBox::Ok);box.exec();
     });
@@ -797,7 +849,10 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), document_(std::ma
     sequence->removeAction(sequenceSelection->menuAction());sequence->removeAction(sort->menuAction());
     sequence->addSeparator();sequence->addMenu(sequenceSelection);sequence->addMenu(sort);
     apply_appearance(AppSettings::instance().values());apply_operational_preferences();update_state();
-    connect(&AppSettings::instance(),&AppSettings::changed,this,[this]{apply_operational_preferences();});
+    connect(&AppSettings::instance(),&AppSettings::changed,this,[this]{
+        apply_operational_preferences();apply_theme(AppSettings::instance().values().darkMode);
+    });
+    apply_theme(AppSettings::instance().values().darkMode);
     checkpointElapsed_.start();recoveryIdle_.start();recoveryAttempt_.start();
     recoveryTimer_=new QTimer(this);recoveryTimer_->setInterval(1000);
     connect(recoveryTimer_,&QTimer::timeout,this,[this]{
@@ -888,6 +943,47 @@ void MainWindow::apply_appearance(const AppPreferences& p){
     editMode_=p.insert?1:2;gapMode_=p.rightClick;
     view_->set_mode(p.viewOnly?AlignmentView::Mode::View:p.insert?AlignmentView::Mode::Insert:AlignmentView::Mode::Rewrite);
     overview_->parentWidget()->setVisible(p.overviewVisible);traceDock_->setVisible(p.traceVisible&&traces_->has_traces());
+}
+void MainWindow::apply_theme(bool dark) {
+    static const auto lightPalette=QApplication::palette();
+    static const auto lightStyle=QApplication::style()->objectName();
+    static bool active=false;
+    if (dark!=active) {
+        active=dark;
+        if (dark) {
+            QApplication::setStyle("Fusion");
+            QPalette p;
+            p.setColor(QPalette::Window,QColor("#252e3a"));
+            p.setColor(QPalette::Base,QColor("#171e29"));
+            p.setColor(QPalette::AlternateBase,QColor("#202a37"));
+            p.setColor(QPalette::Button,QColor("#303d4e"));
+            p.setColor(QPalette::Mid,QColor("#516076"));
+            for (auto role:{QPalette::Text,QPalette::WindowText,QPalette::ButtonText,QPalette::ToolTipText})
+                p.setColor(role,QColor("#e7eef8"));
+            p.setColor(QPalette::ToolTipBase,QColor("#303d4e"));
+            p.setColor(QPalette::Highlight,QColor("#285486"));
+            p.setColor(QPalette::HighlightedText,Qt::white);
+            p.setColor(QPalette::Link,QColor("#84c7ff"));
+            for (auto role:{QPalette::Text,QPalette::WindowText,QPalette::ButtonText})
+                p.setColor(QPalette::Disabled,role,QColor("#8b9bb1"));
+            QApplication::setPalette(p);
+        } else {
+            QApplication::setStyle(lightStyle);
+            QApplication::setPalette(lightPalette);
+        }
+    }
+    if (auto* toggle=findChild<QAction*>("darkModeToggle")) {
+        toggle->setChecked(dark);
+        toggle->setIcon(view_icon(11));
+    }
+    if (auto* toggle=findChild<QAction*>("allGapsToggle")) toggle->setIcon(view_icon(toggle->isChecked()?8:9));
+    if (auto* toggle=findChild<QAction*>("rigidTailToggle")) toggle->setIcon(view_icon(10));
+    undoAction_->setIcon(editing_icon(false,palette().color(QPalette::ButtonText)));
+    redoAction_->setIcon(editing_icon(true,palette().color(QPalette::ButtonText)));
+    view_->refresh_theme();
+    overview_->refresh_theme();
+    traces_->canvas()->refresh_theme();
+    traces_->set_residue_palette(view_->residue_palette(),view_->custom_residue_colors());
 }
 void MainWindow::apply_operational_preferences(){
     if(busy_)return;
@@ -986,8 +1082,11 @@ void MainWindow::update_selection_state() {
         enable("cutFragment",writable&&copyable&&view_->complete_selection());
         enable("pasteFragment",writable&&view_->complete_selection()&&view_->caret().has_value()&&(!fragment||(single&&(view_->mode()==AlignmentView::Mode::Rewrite||view_->insertable_selection()))));
         enable("copySequences",!selected.empty());enable("cutSequences",!selected.empty());enable("unlockSelection",edit&&fragment.has_value());enable("lockSelection",edit&&fragment.has_value());
-        const bool canMerge=document_->partitions().empty()&&selected.size()>1&&std::all_of(selected.begin(),selected.end(),[this](SequenceId id){const auto* row=document_->find_sequence(id);return row&&row->kind==RowKind::Nucleotide;});
-        enable("mergeSelectedSequences",canMerge);enable("findOverlapAndMerge",canMerge);
+        const bool canMerge=selected.size()>1&&std::all_of(selected.begin(),selected.end(),[this](SequenceId id){const auto* row=document_->find_sequence(id);return row&&row->kind==RowKind::Nucleotide;});
+        enable("mergeSelectedSequences",canMerge);
+        enable("findOverlapAndMerge",canMerge&&document_->partitions().empty());
+        for (const auto* id:{"lockAllGaps","unlockAllGaps","allGapsToggle","rigidTailToggle"})
+            enable(id,edit&&!document_->rows().empty());
         enable("deleteEmptySequences",!document_->rows().empty());
         enable("managePartitions",document_->columns()>1 || !document_->partitions().empty());
         enable("exportPartitions",!document_->partitions().empty());
@@ -1053,6 +1152,8 @@ void MainWindow::set_busy(bool busy, const QString& text) {
     if(motif_)motif_->set_available(!busy);
     if(translation_)translation_->set_available(!busy);
     for (auto* a : mutatingActions_) a->setEnabled(!busy);
+    for (const auto* id:{"allGapsToggle","rigidTailToggle"})
+        if (auto* control=findChild<QAction*>(id)) control->setEnabled(!busy && view_->mode()!=AlignmentView::Mode::View);
     for(const auto* id:{"editViewSwitch","rewriteInsertSwitch","rightClickMode"})if(auto* control=findChild<QWidget*>(id))control->setEnabled(!busy);
     if (busy) statusBar()->showMessage(text); else {apply_operational_preferences();update_state();}
 }
@@ -1723,7 +1824,8 @@ std::string MainWindow::session_view()const {
     state["column"]=view_->horizontalScrollBar()->value();state["row"]=view_->verticalScrollBar()->value();state["traceVisible"]=!traceDock_->isHidden();
     if(auto* dock=findChild<QWidget*>("alignmentOverview"))state["overviewVisible"]=!dock->parentWidget()->isHidden();
     state["trace"]=QString::number(traces_->canvas()->sequence_id());state["traceColumn"]=QString::number(static_cast<qulonglong>(traces_->canvas()->focused_column()));
-    state["zoom"]=traces_->findChild<QSpinBox*>("traceZoom")->value();state["gain"]=traces_->findChild<QSpinBox*>("traceGain")->value();state["spacing"]=traces_->findChild<QComboBox*>("traceSpacing")->currentIndex();
+    state["zoom"]=traces_->findChild<QSpinBox*>("traceZoom")->value();state["traceGains"]=traces_->gain_state();
+    state["overviewHeight"]=overview_->minimumHeight();state["traceHeight"]=traces_->minimumHeight();state["spacing"]=traces_->findChild<QComboBox*>("traceSpacing")->currentIndex();
     auto ids=[](const std::vector<SequenceId>& rows){QJsonArray array;for(auto id:rows)array.append(QString::number(id));return array;};state["selected"]=ids(view_->selected_ids());
     if(const auto& f=view_->fragment()){QJsonObject selection;selection["ids"]=ids(f->ids);selection["columns"]=f->columns;selection["start"]=QString::number(static_cast<qulonglong>(f->start));selection["width"]=QString::number(static_cast<qulonglong>(f->width));state["fragment"]=selection;}
     if(highlighter_)state["highlight"]=highlighter_->state();
@@ -1739,6 +1841,9 @@ void MainWindow::restore_view(const std::string& bytes){
         set_residue_palette(ResiduePalette::Classic);set_residue_display(ResidueDisplay::Letters);return;
     }
     if(highlighter_)highlighter_->restore(state["highlight"].toObject());
+    overview_->setFixedHeight(std::clamp(state["overviewHeight"].toInt(overviewPanelHeight),65,2000));
+    traces_->setFixedHeight(std::clamp(state["traceHeight"].toInt(tracePanelHeight),140,2000));
+    traces_->restore_gains(state["traceGains"].toObject());
     findChild<QAction*>("identityDots")->setChecked(state["identityDots"].toBool(false));
     view_->set_custom_residue_colors(state["customResidueColors"].isObject()
         ?decode_residue_colors(state["customResidueColors"].toObject()):preferences.customResidueColors);
@@ -1758,7 +1863,7 @@ void MainWindow::restore_view(const std::string& bytes){
         }
     }
     traces_->findChild<QComboBox*>("traceSpacing")->setCurrentIndex(std::clamp(state["spacing"].toInt(),0,1));
-    traces_->findChild<QSpinBox*>("traceZoom")->setValue(state["zoom"].toInt(100));traces_->findChild<QSpinBox*>("traceGain")->setValue(state["gain"].toInt(100));
+    traces_->findChild<QSpinBox*>("traceZoom")->setValue(state["zoom"].toInt(100));if(!state["traceGains"].isObject())traces_->findChild<QSpinBox*>("traceGain")->setValue(state["gain"].toInt(100));
     view_->horizontalScrollBar()->setValue(state["column"].toInt());view_->verticalScrollBar()->setValue(state["row"].toInt());
     if(state.contains("overviewVisible"))if(auto* overview=findChild<QWidget*>("alignmentOverview"))overview->parentWidget()->setVisible(state["overviewVisible"].toBool(true));
     traceDock_->setVisible(traces_->has_traces()&&state["traceVisible"].toBool(true));

@@ -21,7 +21,7 @@ void merge_cell_ranges(std::vector<CellRange>& ranges) {
     std::size_t count=0;
     for(const auto range:ranges){
         if(range.start>=range.end)continue;
-        if(count&&range.start<=ranges[count-1].end)ranges[count-1].end=std::max(ranges[count-1].end,range.end);
+        if(count&&range.color==ranges[count-1].color&&range.start<=ranges[count-1].end)ranges[count-1].end=std::max(ranges[count-1].end,range.end);
         else ranges[count++]=range;
     }
     ranges.resize(count);
@@ -274,7 +274,7 @@ Document Document::derive(std::vector<Record> records)const {
         if (result.cellMarks.empty()) for (const auto& mark : original.cellMarks) {
             const auto first=original.symbols.residue_rank(mark.start);
             const auto last=original.symbols.residue_rank(mark.end);
-            for (auto n=first;n<last;++n) result.cellMarks.push_back({target(n),target(n)+1});
+            for (auto n=first;n<last;++n) result.cellMarks.push_back({target(n),target(n)+1,mark.color});
         }
     }
     std::vector<SequenceId> ids;for(const auto& row:rows_)ids.push_back(row.id);
@@ -329,9 +329,21 @@ void Document::replace(SequenceId id, std::size_t start, std::size_t count,
 void Document::mark_cells(SequenceId id,std::vector<CellRange> ranges) {
     auto& row=mutable_sequence(id);
     for(auto& range:ranges)range.end=std::min(range.end,row.symbols.size());
+    merge_cell_ranges(ranges);
     auto& marks=row.cellMarks;
-    marks.insert(marks.end(),ranges.begin(),ranges.end());
-    merge_cell_ranges(marks);
+    std::vector<CellRange> combined=ranges;
+    std::size_t i=0;
+    for (const auto& old:marks) {
+        while (i<ranges.size() && ranges[i].end<=old.start) ++i;
+        auto start=old.start;
+        for (auto j=i;j<ranges.size() && ranges[j].start<old.end;++j) {
+            if (start<ranges[j].start) combined.push_back({start,ranges[j].start,old.color});
+            start=std::max(start,ranges[j].end);
+        }
+        if (start<old.end) combined.push_back({start,old.end,old.color});
+    }
+    merge_cell_ranges(combined);
+    marks=std::move(combined);
 }
 void Document::unmark_cells(SequenceId id,CellRange removed) {
     auto& marks=mutable_sequence(id).cellMarks;
@@ -341,8 +353,8 @@ void Document::unmark_cells(SequenceId id,CellRange removed) {
     for(const auto range:marks){
         if(range.end<=removed.start||range.start>=removed.end)kept.push_back(range);
         else {
-            if(range.start<removed.start)kept.push_back({range.start,removed.start});
-            if(range.end>removed.end)kept.push_back({removed.end,range.end});
+            if(range.start<removed.start)kept.push_back({range.start,removed.start,range.color});
+            if(range.end>removed.end)kept.push_back({removed.end,range.end,range.color});
         }
     }
     marks=std::move(kept);
@@ -353,6 +365,8 @@ void Document::clear_cell_marks() {
         if(auto* patch=std::get_if<TextPatch>(&edit)){
             command.cost-=patch->parkedMarks.size()*sizeof(CellRange);
             patch->parkedMarks.clear();
+        }else if(auto* mark=std::get_if<MarksPatch>(&edit)){
+            mark->other.clear();
         }else if(auto* splice=std::get_if<RowSplice>(&edit)){
             for(auto* buffer:{&splice->removed,&splice->inserted})for(auto& row:*buffer)row.cellMarks.clear();
         }
@@ -501,13 +515,13 @@ std::int64_t Document::slide_distance(const std::vector<SequenceId>& ids, std::s
     return -static_cast<std::int64_t>(distance);
 }
 std::int64_t Document::slide(const std::vector<SequenceId>& ids, std::size_t start,
-                            std::size_t width, std::int64_t requested) {
+                            std::size_t width, std::int64_t requested,bool rigidTail) {
     const auto moved = slide_distance(ids, start, width, requested);
     if (moved && !partitions_.empty()) {
         const auto id=*partition_for_edit(start,width);
         const auto range=partition_range(id);
         auto local=slice_columns(range,partition_translation(id),&ids);
-        local.slide(ids,start-range.start,width,moved);
+        local.slide(ids,start-range.start,width,moved,rigidTail);
         if (!local.undo_.empty()) {
             const auto localStart=start-range.start;
             const auto target=moved<0 ? localStart-static_cast<std::size_t>(-moved) :
@@ -525,13 +539,14 @@ std::int64_t Document::slide(const std::vector<SequenceId>& ids, std::size_t sta
     for (auto id : ids) {
         const auto& row=sequence(id);
         const auto& text = row.symbols.text();
-        std::string block = start < text.size() ? text.substr(start, width) : std::string{};
+        const auto movingWidth=rigidTail && text.size()>start+width?text.size()-start:width;
+        std::string block = start < text.size() ? text.substr(start, movingWidth) : std::string{};
         const auto blockLength=block.size();
-        block.resize(width, '~');
+        block.resize(movingWidth, '~');
         auto transfers=std::make_shared<std::vector<CellTransfer>>();
         if (moved > 0) {
             const auto begin = std::min(start, text.size());
-            auto end = std::min(start + width, text.size());
+            auto end = std::min(start + movingWidth, text.size());
             std::string after(start - begin + distance, '~');
             retain_cells(*transfers,start-begin,after.size(),blockLength);
             after += block;
@@ -549,7 +564,7 @@ std::int64_t Document::slide(const std::vector<SequenceId>& ids, std::size_t sta
             auto begin = start; std::size_t remaining = distance;
             while (remaining) { --begin; if (begin >= text.size() || text[begin] == '~') --remaining; }
             const auto existingStart = std::min(begin, text.size());
-            const auto existingEnd = std::min(start + width, text.size());
+            const auto existingEnd = std::min(start + movingWidth, text.size());
             std::string after(begin-existingStart,'~');
             for (auto c = begin; c < std::min(start,text.size()); ++c) {
                 if(text[c]=='~')continue;
@@ -594,6 +609,23 @@ void Document::set_fragment_gap_lock(const std::vector<SequenceId>& ids,std::siz
         auto after=text.substr(start,width);const auto count=after.size();for(char& symbol:after)if(symbol==(locked?'~':'-'))symbol=locked?'-':'~';
         edits.push_back({id,start,count,std::move(after)});
     }replace_many(edits);
+}
+void Document::set_all_gaps_locked(bool locked) {
+    std::vector<SequenceId> ids;
+    for (const auto& row:rows_) if (row.kind!=RowKind::Mask) ids.push_back(row.id);
+    if (ids.empty()) return;
+    const auto op=locked?Transform::LockGaps:Transform::UnlockGaps;
+    if (partitions_.empty()) { transform(ids,op);return; }
+    auto draft=subset([&]{
+        std::vector<SequenceId> all;
+        for (const auto& row:rows_) all.push_back(row.id);
+        return all;
+    }());
+    for (const auto& part:partitions_) {
+        draft.set_edit_partition_scope(part.id);
+        draft.transform(ids,op);
+    }
+    adopt_partition_layout(draft);
 }
 void Document::edit_gaps(const std::vector<SequenceId>& ids, std::size_t column, bool insert) {
     if (column > columns()) throw std::out_of_range("Gap position outside alignment.");
@@ -792,8 +824,8 @@ Document::MarkUpdate Document::prepare_marks(TextPatch& patch,const Sequence& ro
     const auto to=[&](const CellTransfer& transfer){return forward?transfer.after:transfer.before;};
     const std::span<const CellTransfer> transfers=patch.transfers?std::span(*patch.transfers):std::span<const CellTransfer>{};
     for(const auto& mark:row.cellMarks){
-        if(mark.start<start)result.live.push_back({mark.start,std::min(mark.end,start)});
-        if(mark.end>end)result.live.push_back({std::max(mark.start,end)-removed+inserted,mark.end-removed+inserted});
+        if(mark.start<start)result.live.push_back({mark.start,std::min(mark.end,start),mark.color});
+        if(mark.end>end)result.live.push_back({std::max(mark.start,end)-removed+inserted,mark.end-removed+inserted,mark.color});
         auto first=std::max(start,mark.start);
         const auto finish=std::min(end,mark.end);
         if(first>=finish)continue;
@@ -803,12 +835,12 @@ Document::MarkUpdate Document::prepare_marks(TextPatch& patch,const Sequence& ro
             const auto source=start+from(*transfer);
             const auto target=start+to(*transfer);
             const auto a=std::max(first,source),b=std::min(finish,source+transfer->length);
-            if(first<a)result.parked.push_back({first,a});
-            if(transfer->reverse)result.live.push_back({target+transfer->length-(b-source),target+transfer->length-(a-source)});
-            else result.live.push_back({target+(a-source),target+(b-source)});
+            if(first<a)result.parked.push_back({first,a,mark.color});
+            if(transfer->reverse)result.live.push_back({target+transfer->length-(b-source),target+transfer->length-(a-source),mark.color});
+            else result.live.push_back({target+(a-source),target+(b-source),mark.color});
             first=b;
         }
-        if(first<finish)result.parked.push_back({first,finish});
+        if(first<finish)result.parked.push_back({first,finish,mark.color});
     }
     merge_cell_ranges(result.live);
     return result;

@@ -102,6 +102,7 @@ private:
     void quality_edit(bool trim);
     void choose_font();
     void apply_appearance(const AppPreferences&);
+    void apply_theme(bool dark);
     void apply_operational_preferences();
     AppPreferences current_appearance()const;
     void select_regex(bool sequences);

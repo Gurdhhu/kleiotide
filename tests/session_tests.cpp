@@ -23,6 +23,23 @@ run("Session retains edits, row kind/case/gaps/IDs and embedded shared evidence"
 run("Sessions reopen and remain editable without original AB1 files",[]{auto d=parse(bytes(example())).document;auto old=d.sequence(1).trace;d.replace(1,2,0,"NN");validate_trace(d.sequence(1));d.undo();require(d.sequence(1).trace==old,"fresh undo after reopening");d.append({{"new","ACGT"}});require(d.rows().back().id==5,"stable next ID");});
 run("Empty documents and forced nucleotide-looking masks roundtrip",[]{Document empty;require(parse(bytes(empty)).document.rows().empty(),"empty session");Document d;d.load({{"mask","ACGT",RowKind::Mask},{"empty",""}});require(parse(bytes(d)).document.rows()[0].kind==RowKind::Mask,"explicit mask retained");});
 run("Bad IDs reject before document mutation",[]{auto d=example();const auto before=bytes(d);for(const auto& ids:std::vector<std::vector<SequenceId>>{{0},{1,1},{7}}){try{std::vector<Record> r(ids.size(),{"new","A"});d.restore_session(std::move(r),ids,6);throw std::logic_error("bad ID accepted");}catch(const std::invalid_argument&){}require(bytes(d)==before,"atomic restore");}});
+run("Colored cell highlights roundtrip and follow edits",[]{
+    Document d;d.load({{"row","A~CGT"}});
+    d.mark_cells(1,{{0,3,0xffffa010}});
+    d.mark_cells(1,{{1,2,0xff2060ff}});
+    require(d.sequence(1).cellMarks==std::vector<CellRange>{{0,1,0xffffa010},{1,2,0xff2060ff},{2,3,0xffffa010}},
+            "Recoloring the selected gap preserves both neighboring marks");
+    d.replace(1,1,0,"~");
+    const auto saved=parse(bytes(d));
+    require(saved.formatVersion==9&&saved.document.sequence(1).cellMarks==
+            std::vector<CellRange>{{0,1,0xffffa010},{2,3,0xff2060ff},{3,4,0xffffa010}},
+            "A new gap is unmarked and color travels with its original cell");
+    d.undo();
+    require(d.sequence(1).cellMarks[1]==CellRange{1,2,0xff2060ff},"Undo shifts the marks back");
+    d.clear_cell_marks();
+    d.redo();
+    require(d.sequence(1).cellMarks.empty(),"Redo cannot restore cleared highlighting");
+});
 run("Version, truncation, checksum, trailing bytes and huge fake lengths rejected",[]{const auto good=bytes(example());for(std::size_t i=0;i<good.size();i+=17)rejects(good.substr(0,i));auto bad=good;bad[8]=static_cast<char>(session_version+1);rejects(bad);bad=good;bad.back()^=1;rejects(bad);rejects(good+"x");bad=good;for(unsigned i=0;i<8;++i)bad[20+i]=static_cast<char>(255);rejects(bad);});
 run("2000 malformed session mutations fail safely",[]{std::mt19937 random(909);const auto good=bytes(example());for(unsigned i=0;i<2000;++i){auto bad=good;bad[random()%bad.size()]^=static_cast<char>(1+random()%255);rejects(bad);}});
 

@@ -168,6 +168,16 @@ QJsonObject prepare_local_database(const QString &path, bool protein,
   return names;
 }
 namespace {
+QLabel* blast_installation_note(QWidget* parent) {
+    auto* label=new QLabel(
+        "Install the BLAST+ package matching your operating system: "
+        "<a href=\"https://ftp.ncbi.nlm.nih.gov/blast/executables/blast+/LATEST/\">Download BLAST+</a>.<br>"
+        "If you use BLAST+, cite "
+        "<a href=\"https://doi.org/10.1186/1471-2105-10-421\">Camacho et al. (2009)</a>.",parent);
+    label->setWordWrap(true);
+    label->setOpenExternalLinks(true);
+    return label;
+}
 class BuildDatabase final : public QDialog {
   QProcess process;
   QPlainTextEdit *report;
@@ -192,6 +202,7 @@ public:
         new QLabel("Preparing sequences and building the local database…");
     message->setWordWrap(true);
     layout->addWidget(message);
+    layout->addWidget(blast_installation_note(this));
     report = new QPlainTextEdit;
     report->setReadOnly(true);
     layout->addWidget(report, 1);
@@ -417,8 +428,8 @@ public:
       fields->addWidget(box);
       return form;
     };
-    auto* download=new QLabel("Install the BLAST+ package matching your operating system: <a href=\"https://ftp.ncbi.nlm.nih.gov/blast/executables/blast+/LATEST/\">Download BLAST+</a>.");
-    download->setObjectName("localBlastDownload");download->setWordWrap(true);download->setOpenExternalLinks(true);fields->addWidget(download);
+    auto* download=blast_installation_note(this);
+    download->setObjectName("localBlastDownload");fields->addWidget(download);
     auto *form = section("Queries and local database");
     auto combo = [&](const char *id, const QString &title,
                      const QStringList &values) {

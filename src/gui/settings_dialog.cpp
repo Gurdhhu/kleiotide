@@ -101,6 +101,7 @@ void show_settings(
   auto *display =
       combo(look, "settingsDisplay", "Residue display",
             {"Colored letters", "Monochrome", "Colored backgrounds"});
+  auto *dark = check(look, "settingsDarkMode", "Dark mode");
   auto *dots = check(look, "settingsDots", "Identity dots");
   QLabel preview;
   preview.setObjectName("settingsPreview");
@@ -309,7 +310,7 @@ void show_settings(
   note(local, "Install NCBI BLAST+ separately. Create databases from FASTA or "
               ".kleio files in the BLAST menu. Local searches use these tools "
               "on this computer.");
-  auto* blastDownload=new QLabel("Get the package matching your operating system: <a href=\"https://ftp.ncbi.nlm.nih.gov/blast/executables/blast+/LATEST/\">Download BLAST+</a>.");
+  auto* blastDownload=new QLabel("Get the package matching your operating system: <a href=\"https://ftp.ncbi.nlm.nih.gov/blast/executables/blast+/LATEST/\">Download BLAST+</a>.<br>If you use BLAST+, cite <a href=\"https://doi.org/10.1186/1471-2105-10-421\">Camacho et al. (2009)</a>.");
   blastDownload->setObjectName("settingsBlastDownload");blastDownload->setWordWrap(true);blastDownload->setOpenExternalLinks(true);local->addRow(blastDownload);
   auto *recovery = page("Recovery");
   auto *enabled = check(recovery, "settingsRecovery",
@@ -385,6 +386,7 @@ void show_settings(
     p.rightClick = right->currentIndex();
     p.wheelRows=wheelRows->value();
     p.wheelColumns=wheelColumns->value();
+    p.darkMode = dark->isChecked();
     p.overviewVisible = overview->isChecked();
     p.traceVisible = traces->isChecked();
     p.code = code->currentData().toUInt();
@@ -440,6 +442,7 @@ void show_settings(
     right->setCurrentIndex(p.rightClick);
     wheelRows->setValue(p.wheelRows);
     wheelColumns->setValue(p.wheelColumns);
+    dark->setChecked(p.darkMode);
     overview->setChecked(p.overviewVisible);
     traces->setChecked(p.traceVisible);
     fillCodes();
@@ -500,6 +503,7 @@ void show_settings(
     p.customResidueColors=appearance.customResidueColors;
     p.display = appearance.display;
     p.identityDots = appearance.identityDots;
+    p.darkMode = appearance.darkMode;
     p.overviewVisible = appearance.overviewVisible;
     p.traceVisible = appearance.traceVisible;
     fill(p);

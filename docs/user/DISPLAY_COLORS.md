@@ -62,3 +62,8 @@ Ambiguous B #8D7D8D, Z #9C869C, J #777F92, X #777777, ? #929292.
 Stops #C62828. Gaps are uncolored. Symbol foregrounds are selected for contrast;
 letter colors on white are darkened as needed. Shade choices are application
 presentation choices, not additional biological categories.
+
+
+## Theme and cell highlights
+
+Toggle **Dark mode** on the toolbar or in Settings → Appearance. Use **Highlight selected bases…** to choose a color for the current selection, including gaps. The picker remembers recent colors, and a native session preserves each mark and its color. Highlighted letters use the usual residue colors in both viewing modes. **Column highlight color…** controls automatic column shading. **Clear highlighting** removes both automatic and manual highlights after confirmation.

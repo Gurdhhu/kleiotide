@@ -40,6 +40,12 @@ inline std::array<QColor,4> palette_colors(ResiduePalette p,const CustomResidueC
 inline double relative_luminance(const QColor& c){const auto linear=[](double v){return v<=0.04045?v/12.92:std::pow((v+0.055)/1.055,2.4);};return .2126*linear(c.redF())+.7152*linear(c.greenF())+.0722*linear(c.blueF());}
 inline double color_contrast(const QColor& a,const QColor& b){const auto x=relative_luminance(a),y=relative_luminance(b);return (std::max(x,y)+.05)/(std::min(x,y)+.05);}
 inline QColor on_white(QColor c){while(color_contrast(c,Qt::white)<4.5)c=QColor(static_cast<int>(c.red()*.95),static_cast<int>(c.green()*.95),static_cast<int>(c.blue()*.95));return c;}
+inline QColor on_dark(QColor c,const QColor& background){
+    const auto lighten=[](int value){return value+(264-value)/10;};
+    while(c!=Qt::white && color_contrast(c,background)<4.5)
+        c=QColor(lighten(c.red()),lighten(c.green()),lighten(c.blue()));
+    return c;
+}
 inline QColor black_or_white(const QColor& background){return color_contrast(Qt::black,background)>=color_contrast(Qt::white,background)?QColor(Qt::black):QColor(Qt::white);}
 inline int base_index(char c){if(c>='a'&&c<='z')c=static_cast<char>(c-'a'+'A');switch(c){case 'A':return 0;case 'C':return 1;case 'G':return 2;case 'T':case 'U':return 3;default:return -1;}}
 inline bool display_gap(char c){return c=='-'||c=='~'||c=='.';}

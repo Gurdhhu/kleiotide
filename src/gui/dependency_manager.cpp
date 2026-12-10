@@ -137,12 +137,19 @@ private:
         message_->setText(success?"Operation completed.":details.left(500));
         if (success) {
             auto& preferences=AppSettings::instance();
-            if (mafft_) preferences.remember_if_empty(&AppPreferences::mafftLauncher,find_local_tool("mafft"));
+            auto updated=preferences.values();
+            const auto update=[&](const QString& name,QString AppPreferences::*field) {
+                auto& setting=updated.*field;
+                if (setting.isEmpty() || previouslyManaged_.contains(setting)) setting=find_local_tool(name);
+            };
+            if (mafft_) update("mafft",&AppPreferences::mafftLauncher);
             else for (const auto& [binary,field]:{
                 std::pair{"blastn",&AppPreferences::blastnLauncher},std::pair{"blastp",&AppPreferences::blastpLauncher},
                 std::pair{"blastx",&AppPreferences::blastxLauncher},std::pair{"tblastn",&AppPreferences::tblastnLauncher},
                 std::pair{"tblastx",&AppPreferences::tblastxLauncher},std::pair{"makeblastdb",&AppPreferences::makeblastdbLauncher}})
-                preferences.remember_if_empty(field,find_local_tool(binary));
+                update(binary,field);
+            QString error;
+            if (!preferences.apply(updated,&error)) message_->setText(error);
         }
         refresh();
     }
@@ -159,6 +166,20 @@ private:
             operation=="remove"?QString("Remove the copy of %1 installed by Kleiotide? Other Kleiotide installations may use it too.").arg(title_):
                 QString("Reinstall %1? Close other applications using it before continuing.").arg(title_),
             QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)!=QMessageBox::Yes) return;
+        previouslyManaged_.clear();
+        const auto& settings=AppSettings::instance().values();
+        const auto remember=[&](const QString& name,const QString& configured) {
+            const auto detected=find_local_tool(name);
+            const auto path=QFileInfo(configured).canonicalFilePath();
+            if (!detected.isEmpty() && !path.isEmpty() && path==QFileInfo(detected).canonicalFilePath())
+                previouslyManaged_.append(configured);
+        };
+        if (mafft_) remember("mafft",settings.mafftLauncher);
+        else {
+            remember("blastn",settings.blastnLauncher);remember("blastp",settings.blastpLauncher);
+            remember("blastx",settings.blastxLauncher);remember("tblastn",settings.tblastnLauncher);
+            remember("tblastx",settings.tblastxLauncher);remember("makeblastdb",settings.makeblastdbLauncher);
+        }
         working_=true;progress_->show();
         message_->setText("Waiting for the tool manager to finish…");
         refresh();
@@ -243,6 +264,7 @@ private:
     bool mafft_;
     QString title_,binary_;
     QString package_,brew_;
+    QStringList previouslyManaged_;
     QLabel *status_,*message_;
     QPushButton *install_,*repair_,*update_,*remove_;
     QProgressBar* progress_;

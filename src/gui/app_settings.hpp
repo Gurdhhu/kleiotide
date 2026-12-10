@@ -10,6 +10,7 @@ struct AppPreferences {
     ResiduePalette palette=ResiduePalette::Classic;
     CustomResidueColors customResidueColors=default_residue_colors();
     ResidueDisplay display=ResidueDisplay::Letters;
+    bool darkMode=false;
     bool identityDots=false,viewOnly=false,insert=false,overviewVisible=true,traceVisible=true;
     int rightClick=0,fastaImport=0;
     int wheelRows=3,wheelColumns=6;

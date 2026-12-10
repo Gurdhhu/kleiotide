@@ -9,6 +9,8 @@ the chromatogram and alignment overview to resize each panel.
 
 ## Trace assignment
 
+Choose **Identifier within sequence name** to match just one field of a sequence name. The table highlights the current field in each row. Split names by underscores (the default), whitespace or a custom separator. Kleiotide looks for the field anywhere in the AB1 filename without regard to case. If it finds no filename match, it searches the sample name stored inside the AB1. Duplicate identifiers and ambiguous matches are left for manual assignment.
+
 Sequence → Link trace (AB1) offers selected nucleotide names or all nucleotide
 rows without traces. Selected rows can replace existing links; proteins/masks
 are excluded. The selected-name context menu also offers Link trace and Delete
@@ -60,6 +62,10 @@ current trace associations; remove old links through Delete trace when desired.
 Preview/file loading run in workers; Cancel leaves sequence data unchanged.
 Linked evidence is embedded and deduplicated in native sessions. Confirming Link traces opens the chromatogram view in the current session.
 
+
+## Chromatogram gain
+
+Set **Gain** between 10% and 1000% to see low or high signals more clearly. Each trace starts at 100% and remembers its own gain as you switch between reads. Native sessions save these adjustments.
 
 ## Terminal additions and signal anchors
 

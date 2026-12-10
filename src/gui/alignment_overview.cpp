@@ -58,7 +58,7 @@ void AlignmentOverview::set_limits(std::size_t workspace,int delayMs){
 void AlignmentOverview::refresh(){
     if(!document_)return;
     const int minimum=document_->partitions().empty()?65:85;
-    if(minimumHeight()!=minimum) { setMinimumHeight(minimum);plot_=QPixmap{}; }
+    if(minimumHeight()!=maximumHeight() && minimumHeight()!=minimum) setMinimumHeight(minimum);
     if(requested_!=document_->content_id()){
         requested_=document_->content_id();work_.stop();
         if(!scan_||!scan_->update(*document_))scan_.reset();
@@ -89,7 +89,7 @@ QRect AlignmentOverview::plot_rect()const{
 void AlignmentOverview::rebuild_plot(){
     if(!ready())return;
     const auto rect=plot_rect();bins_=scan_->bins(static_cast<std::size_t>(rect.width()));dpr_=devicePixelRatioF();
-    plot_=QPixmap(static_cast<int>(std::ceil(rect.width()*dpr_)),static_cast<int>(std::ceil(rect.height()*dpr_)));plot_.setDevicePixelRatio(dpr_);plot_.fill(QColor(246,247,249));
+    plot_=QPixmap(static_cast<int>(std::ceil(rect.width()*dpr_)),static_cast<int>(std::ceil(rect.height()*dpr_)));plot_.setDevicePixelRatio(dpr_);plot_.fill(palette().color(QPalette::Base));
     QPainter p(&plot_);
     const int barBottom=rect.height()-11;
     for(std::size_t i=0;i<bins_.size();++i){
@@ -101,10 +101,10 @@ void AlignmentOverview::rebuild_plot(){
 }
 void AlignmentOverview::resizeEvent(QResizeEvent*event){QWidget::resizeEvent(event);rebuild_plot();}
 void AlignmentOverview::paintEvent(QPaintEvent*){
-    QPainter p(this);p.fillRect(rect(),QColor(250,251,252));
-    auto f=font();f.setPointSize(9);p.setFont(f);p.setPen(QColor(55,64,73));
+    QPainter p(this);p.fillRect(rect(),palette().color(QPalette::Window));
+    auto f=font();f.setPointSize(9);p.setFont(f);p.setPen(palette().color(QPalette::WindowText));
     p.drawText(QRect(10,2,width()-20,20),Qt::AlignVCenter,"Alignment overview · Height = % non-gap symbols · "+colorExplanation(accessible_));
-    const auto area=plot_rect();p.fillRect(area,QColor(239,241,244));
+    const auto area=plot_rect();p.fillRect(area,palette().color(QPalette::Base));
     if(ready()){
         if(!qFuzzyCompare(dpr_,devicePixelRatioF()))rebuild_plot();
         p.drawPixmap(area.topLeft(),plot_);
@@ -142,7 +142,7 @@ void AlignmentOverview::paintEvent(QPaintEvent*){
             }
             p.restore();
         }
-        p.setPen(QColor(55,64,73));p.drawText(QRect(10,area.bottom()+2,width()-20,18),Qt::AlignLeft|Qt::AlignVCenter,QString("1  ·  Click or drag to navigate  ·  Viewing %1–%2").arg(static_cast<qulonglong>(begin+1)).arg(static_cast<qulonglong>(end)));
+        p.setPen(palette().color(QPalette::WindowText));p.drawText(QRect(10,area.bottom()+2,width()-20,18),Qt::AlignLeft|Qt::AlignVCenter,QString("1  ·  Click or drag to navigate  ·  Viewing %1–%2").arg(static_cast<qulonglong>(begin+1)).arg(static_cast<qulonglong>(end)));
         p.drawText(QRect(10,area.bottom()+2,width()-20,18),Qt::AlignRight|Qt::AlignVCenter,QString::number(static_cast<qulonglong>(document_->columns())));
     }
     if (document_ && document_->columns() && !document_->partitions().empty()) {

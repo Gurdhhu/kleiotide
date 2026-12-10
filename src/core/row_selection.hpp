@@ -2,7 +2,7 @@
 #include "core/alignment.hpp"
 #include <functional>
 namespace kleiotide {
-struct MotifOptions { bool ignoreGaps=true, reverseComplement=false, compatibleIupac=false; };
+struct MotifOptions { bool ignoreGaps=true, reverseComplement=false, compatibleIupac=false; std::size_t mismatches=0; };
 struct MotifMatch { std::size_t start=0, width=0; bool reversed=false,bothStrands=false; };
 struct MotifLocation {SequenceId id=0;std::size_t start=0;};
 struct MotifHit {SequenceId id=0;MotifMatch match;};

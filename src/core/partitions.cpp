@@ -49,7 +49,7 @@ void append_range(Record& target, const Sequence& row, Document::ColumnRange ran
     for (const auto& mark : row.cellMarks) {
         const auto first = std::max(mark.start,range.start);
         const auto last = std::min(mark.end,range.start+range.width);
-        if (first < last) target.cellMarks.push_back({destination+first-range.start,destination+last-range.start});
+        if (first < last) target.cellMarks.push_back({destination+first-range.start,destination+last-range.start,mark.color});
     }
 }
 

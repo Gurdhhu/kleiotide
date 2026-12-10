@@ -41,17 +41,20 @@ void SiteHighlighter::add_menu(QMenu* menu,std::vector<QAction*>& guarded){
     auto* quality=add("Highlight low-quality calls…","highlightLowQuality");
     quality->setToolTip("Highlight individual bases below a chosen original Phred Q score.");
     connect(quality,&QAction::triggered,this,[this]{choose_quality();});
-    auto* mark=add("Highlight selected bases","highlightSelectedBases");
-    mark->setToolTip("Highlight the selected residues and gaps.");
-    connect(mark,&QAction::triggered,this,[this]{view_->highlight_selected_bases(true);});
+    auto* mark=add("Highlight selected bases…","highlightSelectedBases");
+    mark->setToolTip("Choose a color for the selected residues and gaps.");
+    connect(mark,&QAction::triggered,this,[this]{view_->choose_base_highlight();});
     auto* unmark=add("Unhighlight selected bases","unhighlightSelectedBases");
     unmark->setToolTip("Remove highlights from selected residues and gaps.");
     connect(unmark,&QAction::triggered,this,[this]{view_->highlight_selected_bases(false);});
-    menu->addSeparator();auto* color=add("Highlight color…","highlightColor");connect(color,&QAction::triggered,this,[this]{const auto chosen=QColorDialog::getColor(color_,owner_,"Highlight color");if(chosen.isValid()){color_=chosen;publish();view_->set_base_highlight_color(color_);}});
+    menu->addSeparator();auto* color=add("Column highlight color…","highlightColor");color->setToolTip("Change the color used by automatic column highlighting.");connect(color,&QAction::triggered,this,[this]{const auto chosen=QColorDialog::getColor(color_,owner_,"Column highlight color");if(chosen.isValid()){color_=chosen;publish();}});
     auto* clear=add("Clear highlighting","highlightClear");
+    clear->setToolTip("Clear all automatic and manual highlighting. This cannot be undone.");
     connect(clear,&QAction::triggered,this,[this]{
+        if (QMessageBox::question(owner_,"Clear highlighting","Clear all automatic and manual highlighting? This action cannot be undone.",
+            QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)!=QMessageBox::Yes) return;
         rules_=HighlightRules{};
-        view_->clear_base_highlights();sync_actions();publish();view_->set_base_highlight_color(color_);
+        view_->clear_base_highlights();sync_actions();publish();
     });
     sync_actions();
 }
@@ -59,7 +62,7 @@ void SiteHighlighter::set_document(const Document* source){
     if(source_!=source){
         source_=source;scope_=AnalysisScope{};rules_=HighlightRules{};
         qualityThreshold_=20;selectedQualityScope_=false;
-        view_->set_base_highlight_color(color_);sync_actions();invalidate();
+        sync_actions();invalidate();
     }
     else if(source&&revision_!=source->content_id())invalidate();
 }
@@ -172,8 +175,6 @@ QJsonObject SiteHighlighter::state()const{
     s["coverageMin"]=rules_.coverageMin;s["coverageMax"]=rules_.coverageMax;s["conservationMin"]=rules_.conservationMin;s["conservationMax"]=rules_.conservationMax;
     s["lastQualityThreshold"]=static_cast<int>(qualityThreshold_);
     s["lastQualitySelectedScope"]=selectedQualityScope_;
-    const auto baseMarks=view_->base_highlight_state();
-    if(!baseMarks.isEmpty())s["baseMarks"]=baseMarks;
     return s;
 }
 void SiteHighlighter::restore(const QJsonObject& s){
@@ -191,8 +192,7 @@ void SiteHighlighter::restore(const QJsonObject& s){
     for(const auto& id:s["ids"].toArray())if(auto n=id.toString().toULongLong())scope_.ids.push_back(n);
     const QColor color(s["color"].toString());if(color.isValid())color_=color;
     rules_.conserved=s["conserved"].toBool();rules_.variable=s["variable"].toBool();rules_.informative=s["informative"].toBool();rules_.singleton=s["singleton"].toBool();rules_.coverage=s["coverage"].toBool();rules_.conservation=s["conservation"].toBool();rules_.informativeCoverage=s["informativeCoverage"].toBool();
-    auto percent=[&](const char* key,double fallback){const auto n=s[key].toDouble(fallback);return std::isfinite(n)?std::clamp(n,0.0,100.0):fallback;};rules_.coverageMin=percent("coverageMin",0);rules_.coverageMax=std::max(rules_.coverageMin,percent("coverageMax",100));rules_.conservationMin=percent("conservationMin",80);rules_.conservationMax=std::max(rules_.conservationMin,percent("conservationMax",100));sync_actions();invalidate();view_->set_base_highlight_color(color_);
-    view_->clear_base_highlights();
+    auto percent=[&](const char* key,double fallback){const auto n=s[key].toDouble(fallback);return std::isfinite(n)?std::clamp(n,0.0,100.0):fallback;};rules_.coverageMin=percent("coverageMin",0);rules_.coverageMax=std::max(rules_.coverageMin,percent("coverageMax",100));rules_.conservationMin=percent("conservationMin",80);rules_.conservationMax=std::max(rules_.conservationMin,percent("conservationMax",100));sync_actions();invalidate();
     if(legacyThreshold)view_->mark_low_quality(legacyThreshold,legacyRows);
     view_->restore_base_highlights(s["baseMarks"].toArray());
 }

@@ -272,13 +272,51 @@ MergePlan plan_sequence_merge(const Document& d,const std::vector<SequenceId>& i
     if((settings.mode!=MergeMode::Aligned&&settings.mode!=MergeMode::ExactOverlap)||!settings.minimumOverlap||settings.qualityMargin>255||settings.maximumEdits>100)throw std::invalid_argument("Invalid merge settings.");
     std::size_t previewBytes=0;
     for(const auto id:ids){const auto length=d.sequence(id).symbols.size();if(length>d.bulk_edit_memory_limit()-std::min(previewBytes,d.bulk_edit_memory_limit()))throw std::length_error("Merge preview exceeds the bulk working-memory limit. Select fewer or shorter reads.");previewBytes+=length;}
-    const auto rows=inputs(d,ids,settings.mode==MergeMode::ExactOverlap,cancel);
     MergePlan plan;plan.source=&d;plan.revision=d.state_id();plan.settings=settings;
-    for(const auto& in:rows)plan.selectedIds.push_back(in.row->id);
-    if(settings.mode==MergeMode::Aligned){
-        static_cast<MergeContig&>(plan)=consensus(rows,settings,cancel,true);
-        if(plan.symbols.empty()||std::none_of(plan.symbols.begin(),plan.symbols.end(),[](char c){return !is_gap(c);}))throw std::invalid_argument("Selected sequences contain no nucleotide calls to merge.");
-    }else overlap(plan,rows,cancel);
+    if (!d.partitions().empty()) {
+        if (settings.mode!=MergeMode::Aligned)
+            throw std::invalid_argument("Overlap searching requires an unpartitioned alignment.");
+        std::size_t offset=0;
+        for (const auto& part:d.partitions()) {
+            const auto local=d.slice_columns({offset,part.width},part.translation,&ids);
+            const auto rows=inputs(local,ids,false,cancel);
+            auto piece=consensus(rows,settings,cancel,true);
+            if (plan.ids.empty()) {
+                plan.ids=piece.ids;plan.selectedIds=piece.ids;
+                for (const auto id:plan.ids) plan.alignment.push_back({id,d.columns(),0,{}});
+            }
+            plan.symbols+=piece.symbols;
+            plan.differences.insert(plan.differences.end(),piece.differences.begin(),piece.differences.end());
+            plan.overlappingPositions+=piece.overlappingPositions;
+            plan.conflictingPositions+=piece.conflictingPositions;
+            plan.residueConflicts+=piece.residueConflicts;
+            plan.gapConflicts+=piece.gapConflicts;
+            plan.qualityResolved+=piece.qualityResolved;
+            for (auto conflict:piece.conflicts) { conflict.column+=offset;plan.conflicts.push_back(conflict); }
+            for (std::size_t i=0;i<piece.alignment.size();++i) {
+                const auto& row=piece.alignment[i];
+                auto& combined=plan.alignment[i];
+                combined.symbols+=row.symbols;
+                if (row.begin<row.end) {
+                    combined.begin=std::min(combined.begin,offset+row.begin);
+                    combined.end=offset+row.end;
+                }
+            }
+            offset+=part.width;
+        }
+        for (auto& row:plan.alignment) {
+            if (!row.end) row.begin=0;
+            plan.placements.push_back({row.id,row.begin,row.end-row.begin});
+        }
+    } else {
+        const auto rows=inputs(d,ids,settings.mode==MergeMode::ExactOverlap,cancel);
+        for (const auto& in:rows) plan.selectedIds.push_back(in.row->id);
+        if (settings.mode==MergeMode::Aligned) static_cast<MergeContig&>(plan)=consensus(rows,settings,cancel,true);
+        else overlap(plan,rows,cancel);
+    }
+    if (settings.mode==MergeMode::Aligned &&
+        std::none_of(plan.symbols.begin(),plan.symbols.end(),[](char c){return !is_gap(c);}))
+        throw std::invalid_argument("Selected sequences contain no nucleotide calls to merge.");
     return plan;
 }
 SequenceId apply_sequence_merge(Document& d,const MergePlan& plan,std::string name){
