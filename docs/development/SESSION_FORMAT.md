@@ -1,6 +1,6 @@
 # Native session format (.kleio)
 
-Kleiotide 0.31.3 reads **formats 1–9**. It writes format 9 for sessions with custom-colored cell highlights, format 8 for partitions, independent trace spans or default-color cell highlights, format 7 when a whole-row trace needs explicit base-edit history, and format 6 otherwise. Format 6 stores manual trace positions and requires Kleiotide 0.29.8 or later. Loading older formats preserves their recorded mappings and migrates missing metadata; it does not automatically relink traces. Undo/Redo history is not serialized: reopening creates a new editing baseline.
+Kleiotide 0.31.4 reads **formats 1–9**. It writes format 9 for sessions with custom-colored cell highlights, format 8 for partitions, independent trace spans or default-color cell highlights, format 7 when a whole-row trace needs explicit base-edit history, and format 6 otherwise. Format 6 stores manual trace positions and requires Kleiotide 0.29.8 or later. Loading older formats preserves their recorded mappings and migrates missing metadata; it does not automatically relink traces. Undo/Redo history is not serialized: reopening creates a new editing baseline.
 
 Sessions embed names, typed rows, aligned symbols, stable IDs/order, groups, translation metadata, analyzed chromatogram channels, original calls/positions/quality and current sequence-to-trace mappings. Original AB1 paths are provenance labels: the files are not required on reopening. Raw instrument channels and unrelated vendor tags are not embedded. Source AB1 files are never modified.
 
@@ -86,11 +86,13 @@ Legacy span coordinates are ordered, bounded and nonoverlapping; unrepresented c
 
 ## Optional view JSON
 
-View schema version 1 stores font, name-area width, scroll positions, name/residue selections, caret, trace visibility/active row/focused column, zoom, per-trace gain, spacing, bottom panel heights, residue palette/display, identity dots, highlighting scope/rules and translation-display preferences. IDs and column coordinates are decimal strings to retain 64-bit precision. Unknown or invalid optional view fields fall back to defaults without bypassing mandatory binary validation.
+View schema version 1 stores session theme, font, name-area width, scroll positions, name/residue selections, caret, trace visibility/active row/focused column, zoom, per-trace gain, spacing, bottom panel heights, nucleotide and amino acid palettes, residue display, identity dots, highlighting scope/rules and translation-display preferences. IDs and column coordinates are decimal strings to retain 64-bit precision. Unknown or invalid optional view fields fall back to defaults without bypassing mandatory binary validation.
 
 Editing mode values are 0 View, 1 Insert, 2 Overwrite (previously named Rewrite); a legacy 3 Slide maps to Overwrite. `editMode` remembers the editing submode while viewing. Highlight scopes use stable row-ID snapshots and fixed selected-column coordinates. Genetic codes, coding annotations and protein provenance belong to binary semantic metadata, not only display JSON.
 
 The `highlight` object stores automatic column rules, scope and color. Cell highlights are stored in the binary rows. Older view metadata can also contain a `baseMarks` array. Each entry is `[rowId, ranges]` and each range is `[start, end, true]`. Start and end are zero-based alignment columns with an exclusive end. Ranges are sorted and nonoverlapping. Low-quality snapshots and manual marks share these ranges. The coordinates describe marked cells at the time of saving. Editing moves these marks with their cells before the next save. On loading older view state, a saved low-quality rule is evaluated once and any saved `false` exclusions are removed. Column highlights are recomputed from their saved rules and scope. `customResidueColors` holds an optional symbol-to-RGB mapping for the current view.
+
+Kleiotide 0.31.4 stores the session theme in `darkMode` and the amino acid swatches in `aminoColors`, an optional symbol-to-RGB mapping. Earlier sessions open in light mode with the default amino acid colors. These view fields do not change the binary format.
 
 ## Migration by format
 

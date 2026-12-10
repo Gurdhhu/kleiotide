@@ -110,6 +110,7 @@ QJsonObject encode(const AppPreferences &p) {
                 {"font", p.font.toString()},
                 {"palette", palette_id(p.palette)},
                 {"customResidueColors", encode_residue_colors(p.customResidueColors)},
+                {"aminoColors", encode_amino_colors(p.aminoColors)},
                 {"display", display_id(p.display)},
                 {"dots", p.identityDots},
                 {"view", p.viewOnly},
@@ -179,6 +180,7 @@ AppPreferences decode(const QJsonObject &j) {
   }
   p.palette = palette_from_id(j["palette"].toString());
   p.customResidueColors=decode_residue_colors(j["customResidueColors"].toObject());
+  p.aminoColors=decode_amino_colors(j["aminoColors"].toObject());
   p.display = display_from_id(j["display"].toString());
   p.identityDots = j["dots"].toBool();
   p.viewOnly = j["view"].toBool();

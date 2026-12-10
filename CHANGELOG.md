@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.31.4 — testing
+
+- Keep toolbar positions and icon contrast stable when switching between light and dark. Theme defaults apply to new sessions, and a session can keep its own theme. The Settings font preview follows the draft theme.
+- Keep the usual selection fill on manually highlighted cells while showing their highlight borders. Use dark gray gap cells with white symbols in dark colored-background mode, and light gray with black symbols when selected.
+- Customize amino acid colors in a separate Settings section and restore their defaults independently. Apply the colors to protein rows and translation and save them in sessions.
+- Move the mismatch limit beside Exclude N-only matches. Place Save table between Search local database and Close. Distinguish the two gap-lock icons and give the buttons more room.
+- Use paths to the managed MAFFT and BLAST+ executables after a successful install through Manage dependencies.
+
 ## 0.31.3 — testing
 
 - Add dark mode in Appearance and on the toolbar. Add toolbar controls for locking or unlocking all gaps and for moving the downstream sequence as a block.

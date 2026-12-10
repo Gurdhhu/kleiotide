@@ -89,7 +89,8 @@ QRect AlignmentOverview::plot_rect()const{
 void AlignmentOverview::rebuild_plot(){
     if(!ready())return;
     const auto rect=plot_rect();bins_=scan_->bins(static_cast<std::size_t>(rect.width()));dpr_=devicePixelRatioF();
-    plot_=QPixmap(static_cast<int>(std::ceil(rect.width()*dpr_)),static_cast<int>(std::ceil(rect.height()*dpr_)));plot_.setDevicePixelRatio(dpr_);plot_.fill(palette().color(QPalette::Base));
+    plot_=QPixmap(static_cast<int>(std::ceil(rect.width()*dpr_)),static_cast<int>(std::ceil(rect.height()*dpr_)));plot_.setDevicePixelRatio(dpr_);
+    plotBackground_=palette().color(QPalette::Base);plot_.fill(plotBackground_);
     QPainter p(&plot_);
     const int barBottom=rect.height()-11;
     for(std::size_t i=0;i<bins_.size();++i){
@@ -106,7 +107,7 @@ void AlignmentOverview::paintEvent(QPaintEvent*){
     p.drawText(QRect(10,2,width()-20,20),Qt::AlignVCenter,"Alignment overview · Height = % non-gap symbols · "+colorExplanation(accessible_));
     const auto area=plot_rect();p.fillRect(area,palette().color(QPalette::Base));
     if(ready()){
-        if(!qFuzzyCompare(dpr_,devicePixelRatioF()))rebuild_plot();
+        if(!qFuzzyCompare(dpr_,devicePixelRatioF())||plotBackground_!=palette().color(QPalette::Base))rebuild_plot();
         p.drawPixmap(area.topLeft(),plot_);
     }else if(document_&&document_->columns()){
         const auto text=error_.isEmpty()?QString("Calculating overview… %1%").arg(scan_?qRound(scan_->progress()*100):0):"Overview unavailable: "+error_;

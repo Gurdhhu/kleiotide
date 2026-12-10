@@ -78,9 +78,8 @@ private:
 #ifdef Q_OS_WIN
         QSettings machine("HKEY_LOCAL_MACHINE\\SOFTWARE\\Kleiotide\\Tools",QSettings::Registry64Format);
         const auto directory=machine.value(mafft_?"OwnedMAFFT":"OwnedBLAST").toString();
-        owned=!directory.isEmpty() && (launcher.isEmpty() ||
-            QDir::cleanPath(directory).compare(QFileInfo(launcher).absolutePath(),Qt::CaseInsensitive)==0);
-        installed=!launcher.isEmpty() || owned;
+        owned=!directory.isEmpty();
+        installed=owned;
         canManage=true;
         canUpdate=owned;
         provider=mafft_?"Windows setup supplies verified MAFFT 7.526.":"Windows setup supplies verified NCBI BLAST+ 2.17.0.";
@@ -132,15 +131,37 @@ private:
         return !receipt.isEmpty() && ownership_settings().value("managedDependencies/"+manager+"/"+package_).toString()==receipt;
     }
 #endif
+    QString managed_directory(bool removing) const {
+#ifdef Q_OS_WIN
+        QSettings machine("HKEY_LOCAL_MACHINE\\SOFTWARE\\Kleiotide\\Tools",QSettings::Registry64Format);
+        const auto key=removing?(mafft_?"OwnedMAFFT":"OwnedBLAST"):(mafft_?"MafftDirectory":"BlastDirectory");
+        return machine.value(key).toString();
+#elif defined(Q_OS_LINUX)
+        Q_UNUSED(removing);
+        return "/usr/bin";
+#elif defined(Q_OS_MACOS)
+        Q_UNUSED(removing);
+        const auto prefix=query(brew_,{"--prefix",package_});
+        return prefix.isEmpty()?QString{}:QDir(prefix).filePath("bin");
+#else
+        Q_UNUSED(removing);
+        return {};
+#endif
+    }
     void finish(bool success,const QString& details) {
         working_=false;progress_->hide();
         message_->setText(success?"Operation completed.":details.left(500));
         if (success) {
             auto& preferences=AppSettings::instance();
             auto updated=preferences.values();
+            const auto directory=removing_?QString{}:managed_directory(false);
             const auto update=[&](const QString& name,QString AppPreferences::*field) {
                 auto& setting=updated.*field;
-                if (setting.isEmpty() || previouslyManaged_.contains(setting)) setting=find_local_tool(name);
+                if (removing_) {
+                    if (previouslyManaged_.contains(setting)) setting=find_local_tool(name);
+                } else if (const auto installed=find_tool_in_directory(name,directory);!installed.isEmpty()) {
+                    setting=installed;
+                }
             };
             if (mafft_) update("mafft",&AppPreferences::mafftLauncher);
             else for (const auto& [binary,field]:{
@@ -166,10 +187,12 @@ private:
             operation=="remove"?QString("Remove the copy of %1 installed by Kleiotide? Other Kleiotide installations may use it too.").arg(title_):
                 QString("Reinstall %1? Close other applications using it before continuing.").arg(title_),
             QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)!=QMessageBox::Yes) return;
+        removing_=operation=="remove";
         previouslyManaged_.clear();
+        const auto ownedDirectory=removing_?managed_directory(true):QString{};
         const auto& settings=AppSettings::instance().values();
         const auto remember=[&](const QString& name,const QString& configured) {
-            const auto detected=find_local_tool(name);
+            const auto detected=find_tool_in_directory(name,ownedDirectory);
             const auto path=QFileInfo(configured).canonicalFilePath();
             if (!detected.isEmpty() && !path.isEmpty() && path==QFileInfo(detected).canonicalFilePath())
                 previouslyManaged_.append(configured);
@@ -268,7 +291,7 @@ private:
     QLabel *status_,*message_;
     QPushButton *install_,*repair_,*update_,*remove_;
     QProgressBar* progress_;
-    bool working_=false;
+    bool working_=false,removing_=false;
 };
 }
 
@@ -307,6 +330,7 @@ int run_dependency_helper(const QString& operation,const QString& tool) {
         "\n}\n$programFiles = [Environment]::GetFolderPath('ProgramFiles')\n";
     script+=(operation=="remove"?"& $remove":"& $install");
     script+=" -Tool "+tool.toLatin1()+" -ProgramFiles64 $programFiles";
+    if (operation=="install") script+=" -PreferSupplied";
     if (operation=="reinstall") script+=" -ReplaceOwned $remove";
     script+="\nexit 0\n} catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }\n";
     wchar_t system[MAX_PATH]{};

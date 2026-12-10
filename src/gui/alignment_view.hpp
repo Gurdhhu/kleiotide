@@ -83,6 +83,8 @@ public:
     bool identity_dots() const noexcept { return identityDots_; }
     void set_residue_palette(ResiduePalette palette);
     void set_custom_residue_colors(const CustomResidueColors& colors);
+    void set_amino_colors(const AminoResidueColors& colors);
+    const AminoResidueColors& amino_colors() const { return aminoColors_; }
     const CustomResidueColors& custom_residue_colors()const{return customColors_;}
     void set_wheel_steps(int rows,int columns){wheelRows_=rows;wheelColumns_=columns;}
     ResiduePalette residue_palette() const noexcept {return residuePalette_;}
@@ -157,6 +159,10 @@ private:
 
     ResiduePalette residuePalette_=ResiduePalette::Classic;
     CustomResidueColors customColors_=default_residue_colors();
+    AminoResidueColors aminoColors_=default_amino_colors();
+    struct AminoPaint { QColor fill,ink,onFill; };
+    std::array<AminoPaint,128> aminoPaints_;
+    QColor glyphBackground_;
     int wheelRows_=3,wheelColumns_=6;
     ResidueDisplay residueDisplay_=ResidueDisplay::Letters;
     RightClick rightClick_ = RightClick::Menu;

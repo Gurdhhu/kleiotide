@@ -66,4 +66,9 @@ presentation choices, not additional biological categories.
 
 ## Theme and cell highlights
 
-Toggle **Dark mode** on the toolbar or in Settings → Appearance. Use **Highlight selected bases…** to choose a color for the current selection, including gaps. The picker remembers recent colors, and a native session preserves each mark and its color. Highlighted letters use the usual residue colors in both viewing modes. **Column highlight color…** controls automatic column shading. **Clear highlighting** removes both automatic and manual highlights after confirmation.
+Toggle **Dark mode** on the toolbar for this session. In Settings → Appearance and editing, the checkbox previews and sets the default for new sessions. Use **Apply to current session** to apply it to the open session. A saved session remembers its theme. Use **Highlight selected bases…** to choose a color for the current selection, including gaps. The picker remembers recent colors, and a native session preserves each mark and its color. Highlighted letters use the usual residue colors in both viewing modes. **Column highlight color…** controls automatic column shading. **Clear highlighting** removes both automatic and manual highlights after confirmation.
+
+
+Selections use their usual fill even over manually marked cells. The marks remain visible as colored borders. In dark mode with colored backgrounds, unselected gap cells are dark gray with white symbols and selected gap cells are light gray with black symbols.
+
+In Settings → Residue palette, the **Amino acid palette** section changes colors for protein rows and translated codons. Its reset button restores the amino acid colors independently of the nucleotide palette. A saved session retains its amino acid colors.

@@ -21,6 +21,8 @@ int main(int argc, char** argv) {
     }
 #endif
     QApplication app(argc, argv);
+    // Keep widget metrics stable and use a style that honors each session’s palette.
+    QApplication::setStyle("Fusion");
     kleiotide::OpenRequests requests;
     app.installEventFilter(&requests);
     QCoreApplication::setApplicationName("Kleiotide");

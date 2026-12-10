@@ -10,13 +10,23 @@
 #include <utility>
 
 namespace kleiotide {
+QString find_tool_in_directory(const QString& name,const QString& folder) {
+    if (!QDir::isAbsolutePath(folder)) return {};
+    QStringList binaries{name};
+#ifdef Q_OS_WIN
+    binaries=name=="mafft"?QStringList{"mafft.bat","mafft.cmd","mafft.exe"}:QStringList{name+".exe"};
+#endif
+    for (const auto& binary:binaries) {
+        const QFileInfo candidate(QDir(folder).filePath(binary));
+        if (candidate.isFile()&&candidate.isExecutable()) return candidate.absoluteFilePath();
+    }
+    return {};
+}
 QString find_local_tool(const QString& name, const QStringList& siblingLaunchers) {
     QStringList folders;
     for (const auto& launcher : siblingLaunchers)
         if (QFileInfo(launcher).isAbsolute()) folders.append(QFileInfo(launcher).absolutePath());
-    QStringList binaries{name};
 #ifdef Q_OS_WIN
-    binaries = name == "mafft" ? QStringList{"mafft.bat", "mafft.cmd", "mafft.exe"} : QStringList{name + ".exe"};
     QSettings machine("HKEY_LOCAL_MACHINE\\SOFTWARE\\Kleiotide\\Tools", QSettings::Registry64Format);
     const auto installed = machine.value(name == "mafft" ? "MafftDirectory" : "BlastDirectory").toString();
     if (!installed.isEmpty()) folders.append(installed);
@@ -30,13 +40,8 @@ QString find_local_tool(const QString& name, const QStringList& siblingLaunchers
 #else
     folders.append({"/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/opt/local/bin"});
 #endif
-    for (const auto& folder : folders) {
-        if (!QDir::isAbsolutePath(folder)) continue;
-        for (const auto& binary : binaries) {
-            const QFileInfo candidate(QDir(folder).filePath(binary));
-            if (candidate.isFile() && candidate.isExecutable()) return candidate.absoluteFilePath();
-        }
-    }
+    for (const auto& folder : folders)
+        if (const auto path=find_tool_in_directory(name,folder);!path.isEmpty()) return path;
     return {};
 }
 

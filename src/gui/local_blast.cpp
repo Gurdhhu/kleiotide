@@ -581,16 +581,26 @@ public:
     diagnostics->setMaximumBlockCount(400);
     diagnostics->setMaximumHeight(130);
     resultLayout->addWidget(diagnostics);
-    auto *buttons = new QDialogButtonBox;
-    start = buttons->addButton("Search local database",
-                               QDialogButtonBox::ActionRole);
+    auto* footer=new QHBoxLayout;
+    footer->addStretch();
+    start=new QPushButton("Search local database",this);
     start->setObjectName("localBlastStart");
-    cancel = buttons->addButton("Close", QDialogButtonBox::RejectRole);
-    auto* exportButtons=new QDialogButtonBox;resultLayout->addWidget(exportButtons);
-    saveTable = exportButtons->addButton("Save table…",QDialogButtonBox::ActionRole);saveTable->setObjectName("localBlastSaveTable");saveTable->setToolTip("Save search settings and filtered hits as XLSX, TSV or CSV.");
-    auto *report = exportButtons->addButton("Save diagnostic report…",
-                                      QDialogButtonBox::ActionRole);
-    layout->addWidget(buttons);
+    saveTable=new QPushButton("Save table…",this);
+    saveTable->setObjectName("localBlastSaveTable");
+    saveTable->setToolTip("Save search settings and filtered hits as XLSX, TSV or CSV.");
+    cancel=new QPushButton("Close",this);
+    cancel->setObjectName("localBlastClose");
+    footer->addWidget(start);
+    footer->addWidget(saveTable);
+    footer->addWidget(cancel);
+    layout->addLayout(footer);
+    saveTable->hide();
+    connect(tabs,&QTabWidget::currentChanged,this,[this,results](int){
+        saveTable->setVisible(tabs->currentWidget()==results);
+    });
+    auto* exportButtons=new QDialogButtonBox;
+    resultLayout->addWidget(exportButtons);
+    auto* report=exportButtons->addButton("Save diagnostic report…",QDialogButtonBox::ActionRole);
     saveTable->setEnabled(false);
     start->setToolTip("Search the chosen database on this computer.");
     report->setToolTip("Save executable details, timing and program messages.");

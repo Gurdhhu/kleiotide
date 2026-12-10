@@ -9,6 +9,7 @@ class TranslationUI final:public QObject {
 public:
     explicit TranslationUI(MainWindow*);
     void refresh();
+    void refresh_theme(bool dark);
     void update_selection();
     void set_available(bool);
     QJsonObject state()const;

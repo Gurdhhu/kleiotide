@@ -3,7 +3,8 @@
 param(
     [Parameter(Mandatory)][ValidateSet('MAFFT','BLAST')][string]$Tool,
     [Parameter(Mandatory)][string]$ProgramFiles64,
-    [scriptblock]$ReplaceOwned
+    [scriptblock]$ReplaceOwned,
+    [switch]$PreferSupplied
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -39,7 +40,7 @@ try {
         $hash = '7c3a508c8512af04007d68019c6fbd4ff00d891244b58f87ec9aa0e53fbae8a7'
         $filename = 'mafft.zip'
         $stored = $key.GetValue($valueName)
-        if (Test-MafftSuite $stored) { $directory = $stored }
+        if (!$PreferSupplied -and (Test-MafftSuite $stored)) { $directory = $stored }
         $ready = Test-MafftSuite $directory
     } else {
         $valueName = 'BlastDirectory'
@@ -50,8 +51,8 @@ try {
         $hash = '8b670655a446f172983567029c99702c5fb75919acb26c2cdddaa01bc930134e'
         $filename = 'blast-setup.exe'
         $stored = $key.GetValue($valueName)
-        if (Test-BlastSuite $stored) { $directory = $stored }
-        if (!(Test-BlastSuite $directory) -and (Test-Path -LiteralPath $ncbi)) {
+        if (!$PreferSupplied -and (Test-BlastSuite $stored)) { $directory = $stored }
+        if (!$PreferSupplied -and !(Test-BlastSuite $directory) -and (Test-Path -LiteralPath $ncbi)) {
             foreach ($folder in (Get-ChildItem -LiteralPath $ncbi -Directory -Filter 'blast-*' | Sort-Object LastWriteTime -Descending)) {
                 $candidate = Join-Path $folder.FullName 'bin'
                 if (Test-BlastSuite $candidate) { $directory = $candidate; break }

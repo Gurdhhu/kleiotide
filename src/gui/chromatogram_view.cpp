@@ -128,7 +128,9 @@ std::pair<double,double> TraceCanvas::visible_samples()const {
     return {std::max(0.,raw_from_oriented(original(a))),std::max(0.,raw_from_oriented(original(b)))};
 }
 void TraceCanvas::resizeEvent(QResizeEvent* event) {QAbstractScrollArea::resizeEvent(event);update_scrollbar();invalidate_render_cache();}
-void TraceCanvas::changeEvent(QEvent* event){QAbstractScrollArea::changeEvent(event);if(event->type()==QEvent::FontChange){update_scrollbar();invalidate_render_cache();}}
+void TraceCanvas::changeEvent(QEvent* event){QAbstractScrollArea::changeEvent(event);if(event->type()==QEvent::FontChange){update_scrollbar();invalidate_render_cache();}
+    else if(event->type()==QEvent::PaletteChange)invalidate_render_cache();
+}
 void TraceCanvas::invalidate_render_cache(){renderDirty_=true;viewport()->update();}
 void TraceCanvas::render_trace_layers() {
     const auto dpr=viewport()->devicePixelRatioF();

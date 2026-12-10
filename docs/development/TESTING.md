@@ -11,6 +11,16 @@ ctest --test-dir build -C Release --output-on-failure
 
 On Windows the script tools/windows/validate.ps1 can configure/build/test with a specified QtRoot. GUI tests use disposable data and loopback HTTP, never NCBI. Optional installed BLAST+ validation sets KLEIOTIDE_TEST_REAL_BLAST=1 before running kleiotide_local_blast_check. Use isolated test preferences and synthetic/public inputs for external-tool tests.
 
+## 0.31.4 focused acceptance
+
+1. Open a partitioned alignment with traces. Switch light → dark → light twice on Windows at your usual display scale. Compare the Edit/View and Overwrite/Insert switches, Undo/Redo (enabled and disabled), motif search, translation, identity dots, monochrome and the overview plot. Check that controls stay in place and the nucleotide G is gray in dark mode and black in light mode with colored letters.
+2. In dark mode with colored backgrounds, compare unselected and selected open and locked gaps. Check that their backgrounds and symbols are legible. Mark a block in one color, then select overlapping and interior subsets in both display modes and themes. Selection should retain its usual fill while individual highlight borders remain visible.
+3. In Settings → Appearance and editing, change Dark mode and inspect the font preview. Save the default, open a second session and check that the first session keeps its theme. Use Apply to current session and check that it changes only that session. Save and reopen a session in each theme. Open an older session without a saved theme.
+4. In Settings → Residue palette, change two amino acid colors. Check them on an ordinary protein row and on translated codons. Restore the amino acid defaults and verify that the nucleotide swatches are retained. Apply a custom amino acid color to a session, then save and reopen it.
+5. Check that Mismatches allowed follows Exclude N-only matches on the second motif row. Switch between options and results in local nucleotide and protein BLAST. On Results, check Search local database, Save table and Close in that order. Check that Save table remains disabled until there is an exportable result. Check the updated Settings text about installing BLAST+ separately.
+6. Check that the space before the padlock matches the space between Edit/View and Overwrite/Insert. Toggle Lock/Unlock all gaps from the toolbar and from the Edit menu and confirm both icons. Check the downstream block tooltip.
+7. With MAFFT and BLAST+ removed through Kleiotide, configure independently installed versions in Settings. Install the supplied versions through Manage dependencies. Verify that Settings shows the newly managed paths and that manual installations are still present. Cancel or fail an installation and verify that it retains existing paths. Exercise this with MAFFT and all six BLAST+ fields.
+
 ## 0.31.3 focused acceptance
 
 1. Select contiguous and separate partitions and move them up and down, including at the first and last positions. Apply and undo the changes. Merge two nucleotide rows with traces from several partitions and verify the full-width consensus, original partition boundaries and untouched source rows.

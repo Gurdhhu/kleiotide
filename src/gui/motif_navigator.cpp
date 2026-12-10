@@ -29,14 +29,14 @@ MotifNavigator::MotifNavigator(QWidget* parent):QWidget(parent){
     regex_=new QCheckBox("Regex",this);regex_->setObjectName("motifRegex");regex_->setToolTip("Perl-style regex, case-insensitive: [AG], A.{2,4}G, (AAG|CTT), ^ and $. Dot is a wildcard; use ~ for an open gap with Ignore gaps off. IUPAC expansion is disabled in regex mode. Empty matches are not selectable and are skipped.");
     excludeNOnly_=new QCheckBox("Exclude N-only matches",this);excludeNOnly_->setObjectName("motifExcludeNOnly");excludeNOnly_->setToolTip("Exclude intervals whose non-gap symbols are all N (case-insensitive). Mixed matches and gap-only matches remain. Applies to literal and regex searches on both strands.");
     for(auto* box:{ignoreGaps_,reverse_,compatible_,regex_,wrap_,excludeNOnly_})options->addWidget(box);
-    options->addStretch();
     auto* label=new QLabel("Mismatches allowed",this);
     mismatches_=new QSpinBox(this);
     mismatches_->setObjectName("motifMismatches");
     mismatches_->setToolTip("Maximum substitutions in a literal match. With Ignore gaps enabled, gaps count toward neither the motif length nor mismatches.");
     label->setBuddy(mismatches_);
-    top->insertWidget(3,label);
-    top->insertWidget(4,mismatches_);
+    options->addWidget(label);
+    options->addWidget(mismatches_);
+    options->addStretch();
     cancel_=new QPushButton("Cancel search",this);cancel_->setObjectName("motifCancel");options->addWidget(cancel_);
     counts_=new QLabel("No completed search",this);counts_->setObjectName("motifCounts");counts_->setTextFormat(Qt::PlainText);counts_->setToolTip("Total counts unique aligned intervals. A both-strand interval contributes to Forward and Reverse, but only once to Total.");layout->addWidget(counts_);
     result_=new QLabel("Find selects the first match. Click Find again for the next match, or Previous to go back.",this);result_->setObjectName("motifResult");result_->setWordWrap(true);result_->setTextFormat(Qt::PlainText);layout->addWidget(result_);

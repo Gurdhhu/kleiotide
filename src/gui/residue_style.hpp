@@ -20,6 +20,11 @@ inline CustomResidueColors default_residue_colors(){
 }
 QJsonObject encode_residue_colors(const CustomResidueColors&);
 CustomResidueColors decode_residue_colors(const QJsonObject&);
+inline constexpr std::string_view amino_palette_symbols="ACDEFGHIKLMNPQRSTVWYBZJXUO?";
+using AminoResidueColors=std::array<QColor,amino_palette_symbols.size()>;
+AminoResidueColors default_amino_colors();
+QJsonObject encode_amino_colors(const AminoResidueColors&);
+AminoResidueColors decode_amino_colors(const QJsonObject&);
 enum class ResidueDisplay { Letters,Monochrome,Backgrounds };
 // Keep the legacy "classic" session ID when its visible name changes to Kleio.
 inline QString palette_id(ResiduePalette p){const char* ids[]={"classic","high-contrast","okabe-ito","tol-bright","chromas","custom"};const auto i=static_cast<int>(p);return QString::fromLatin1(ids[i>=0&&i<=residue_palette_count?i:0]);}
@@ -70,6 +75,17 @@ inline ResiduePaint residue_paint(char c,ResiduePalette palette,ResidueDisplay s
     }
     const auto index=base_index(c);const auto background=index>=0?palette_colors(palette,custom)[static_cast<std::size_t>(index)]:display_gap(c)?QColor(240,240,240):palette==ResiduePalette::Classic?QColor(110,70,130):QColor(216,216,216);
     return {black_or_white(background),background};
+}
+inline ResiduePaint alignment_residue_paint(char symbol,ResiduePalette palette,ResidueDisplay display,
+                                            const CustomResidueColors& custom,const QColor& background){
+    auto paint=residue_paint(symbol,palette,display,false,&custom);
+    if(background.lightness()>=128) return paint;
+    if(display==ResidueDisplay::Backgrounds) {
+        if(display_gap(symbol)) return {Qt::white,QColor("#42464d")};
+    } else {
+        paint.foreground=on_dark(paint.foreground,background);
+    }
+    return paint;
 }
 inline QColor opposite_color(const QColor& color){
     const auto hue=color.hslHueF();

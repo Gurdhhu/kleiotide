@@ -8,6 +8,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QColorDialog>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -54,23 +55,67 @@ int main(int argc,char** argv){QApplication::setAttribute(Qt::AA_DontUseNativeDi
     auto& service=AppSettings::instance();service.reload();auto defaults=AppPreferences::defaults();defaults.recoveryEnabled=false;if(argc>2)defaults.mafftLauncher=QString::fromLocal8Bit(argv[2]);need(service.apply(defaults),"Initial defaults");
     const auto fasta=temp.filePath("fresh.fasta");{QFile file(fasta);need(file.open(QIODevice::WriteOnly),"Write FASTA");file.write(">one\nAAACCCGGGTAA\n>two\nAAACCCGGGTAA\n");}
     auto existing=std::make_unique<MainWindow>();existing->show();existing->open_path(fasta);wait([&]{return view(*existing)->isEnabled();});overwrite(*existing);
-    const auto state=existing->current_document().state_id();const auto text=existing->current_document().rows()[0].symbols.text();need(existing->windowTitle().contains("*"),"Edited source is unsaved");
-    settings(*existing,[&](QDialog* d){RecoveryCheck::checkpoint(*existing);need(view(*existing)->isEnabled(),"Modal dialogs defer checkpointing");d->findChild<QSpinBox*>("settingsFontSize")->setValue(14);d->findChild<QComboBox*>("settingsPalette")->setCurrentIndex(int(ResiduePalette::Chromas));auto* code=d->findChild<QComboBox*>("settingsCode");code->setCurrentIndex(code->findData(2));d->findChild<QComboBox*>("settingsViewMode")->setCurrentIndex(1);d->findChild<QComboBox*>("settingsEditMode")->setCurrentIndex(1);d->findChild<QSpinBox*>("settingsBulkMiB")->setValue(32);d->findChild<QSpinBox*>("settingsOverviewMiB")->setValue(1);d->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Apply)->click();d->reject();});
-    need(service.values().font.pointSize()==14&&service.values().code==2,"Apply persists even when subsequently cancelled");
-    need(view(*existing)->font().pointSize()==11&&view(*existing)->residue_palette()==ResiduePalette::Classic&&existing->current_document().translation_settings().code==1&&existing->current_document().state_id()==state&&existing->current_document().rows()[0].symbols.text()==text,"Defaults never change an existing document");
+    const auto state=existing->current_document().state_id();
+    const auto text=existing->current_document().rows()[0].symbols.text();
+    need(existing->windowTitle().contains("*"),"Edited source is unsaved");
+    const auto dark=[](MainWindow& window){return view(window)->palette().color(QPalette::Base).lightness()<128;};
+    settings(*existing,[&](QDialog* dialog){
+        RecoveryCheck::checkpoint(*existing);
+        need(view(*existing)->isEnabled(),"Modal dialogs defer checkpointing");
+        auto* preview=dialog->findChild<QLabel*>("settingsPreview");
+        const auto lightPreview=preview->pixmap().toImage().pixelColor(0,0);
+        dialog->findChild<QCheckBox*>("settingsDarkMode")->setChecked(true);
+        need(lightPreview.lightness()>128&&preview->pixmap().toImage().pixelColor(0,0).lightness()<128,
+             "Draft theme changes the font preview");
+        dialog->findChild<QSpinBox*>("settingsFontSize")->setValue(14);
+        dialog->findChild<QComboBox*>("settingsPalette")->setCurrentIndex(int(ResiduePalette::Chromas));
+        auto* code=dialog->findChild<QComboBox*>("settingsCode");
+        code->setCurrentIndex(code->findData(2));
+        dialog->findChild<QComboBox*>("settingsViewMode")->setCurrentIndex(1);
+        dialog->findChild<QComboBox*>("settingsEditMode")->setCurrentIndex(1);
+        dialog->findChild<QSpinBox*>("settingsBulkMiB")->setValue(32);
+        dialog->findChild<QSpinBox*>("settingsOverviewMiB")->setValue(1);
+        dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Apply)->click();
+        dialog->reject();
+    });
+    need(service.values().darkMode&&service.values().font.pointSize()==14&&service.values().code==2,
+         "Apply saves the default appearance and code");
+    need(!dark(*existing)&&view(*existing)->font().pointSize()==11&&
+          view(*existing)->residue_palette()==ResiduePalette::Classic&&
+          existing->current_document().translation_settings().code==1&&
+          existing->current_document().state_id()==state&&existing->current_document().rows()[0].symbols.text()==text,
+         "Defaults never change an existing document");
     need(existing->current_document().bulk_edit_memory_limit()==32*1024*1024,"Operational limit updates existing window");
-    MainWindow fresh;fresh.show();need(fresh.current_document().translation_settings().code==2&&!fresh.current_document().can_undo()&&!fresh.windowTitle().contains("*"),"New blank document uses clean default code");fresh.open_path(fasta);wait([&]{return view(fresh)->isEnabled();});need(view(fresh)->font().pointSize()==14&&view(fresh)->residue_palette()==ResiduePalette::Chromas&&view(fresh)->mode()==AlignmentView::Mode::View&&fresh.current_document().translation_settings().code==2,"Fresh import uses global appearance/mode/code");
-    Document native;native.load({{"saved","ACGT"}});QFont savedFont=defaults.font;savedFont.setPointSize(9);QJsonObject savedView{{"version",1},{"font",savedFont.toString()},{"residuePalette","okabe-ito"},{"mode",2}};
-    const auto nativePath=temp.filePath("saved.kleio");{std::ofstream out(std::filesystem::path(nativePath.toStdU16String()),std::ios::binary);write_session(out,native,QJsonDocument(savedView).toJson().toStdString());}fresh.open_path(nativePath);wait([&]{return view(fresh)->isEnabled();});need(view(fresh)->font().pointSize()==9&&view(fresh)->residue_palette()==ResiduePalette::OkabeIto&&fresh.current_document().translation_settings().code==1,"Saved session overrides new defaults");
-    const auto legacy=temp.filePath("legacy.kleio");{std::ofstream out(std::filesystem::path(legacy.toStdU16String()),std::ios::binary);write_session(out,native);}fresh.open_path(legacy);wait([&]{return view(fresh)->isEnabled();});need(view(fresh)->font().pointSize()==11&&view(fresh)->residue_palette()==ResiduePalette::Classic&&view(fresh)->mode()==AlignmentView::Mode::Rewrite,"Legacy session defaults remain independent of globals");
+    MainWindow fresh;fresh.show();
+    need(dark(fresh)&&fresh.current_document().translation_settings().code==2&&!fresh.current_document().can_undo()&&
+         !fresh.windowTitle().contains("*"),"New blank document uses clean defaults");
+    fresh.open_path(fasta);wait([&]{return view(fresh)->isEnabled();});
+    need(dark(fresh)&&view(fresh)->font().pointSize()==14&&view(fresh)->residue_palette()==ResiduePalette::Chromas&&
+         view(fresh)->mode()==AlignmentView::Mode::View&&fresh.current_document().translation_settings().code==2,
+         "Fresh import uses global appearance, mode and code");
+    settings(fresh,[&](QDialog* dialog){
+        dialog->findChild<QCheckBox*>("settingsDarkMode")->setChecked(false);
+        dialog->findChild<QPushButton*>("settingsApplyAppearance")->click();
+        need(!dark(fresh)&&!dark(*existing)&&service.values().darkMode,
+             "Apply to current session changes one window without saving defaults");
+        dialog->reject();
+    });
+    action(fresh,"darkModeToggle")->trigger();
+    need(dark(fresh)&&!dark(*existing)&&service.values().darkMode,"Toolbar theme affects only its own window");
+    Document native;native.load({{"saved","ACGT"}});QFont savedFont=defaults.font;savedFont.setPointSize(9);QJsonObject savedView{{"version",1},{"font",savedFont.toString()},{"residuePalette","okabe-ito"},{"mode",2},
+                         {"darkMode",true},{"aminoColors",QJsonObject{{"M","#315873"}}}};
+    const auto nativePath=temp.filePath("saved.kleio");{std::ofstream out(std::filesystem::path(nativePath.toStdU16String()),std::ios::binary);write_session(out,native,QJsonDocument(savedView).toJson().toStdString());}fresh.open_path(nativePath);wait([&]{return view(fresh)->isEnabled();});need(dark(fresh)&&view(fresh)->font().pointSize()==9&&view(fresh)->residue_palette()==ResiduePalette::OkabeIto&&
+        view(fresh)->amino_colors()[amino_palette_symbols.find('M')]==QColor("#315873")&&
+        fresh.current_document().translation_settings().code==1,"Saved session overrides appearance and code defaults");
+    const auto legacy=temp.filePath("legacy.kleio");{std::ofstream out(std::filesystem::path(legacy.toStdU16String()),std::ios::binary);write_session(out,native);}fresh.open_path(legacy);wait([&]{return view(fresh)->isEnabled();});need(!dark(fresh)&&view(fresh)->font().pointSize()==11&&view(fresh)->residue_palette()==ResiduePalette::Classic&&view(fresh)->mode()==AlignmentView::Mode::Rewrite,"Legacy session defaults remain independent of globals");
     settings(*existing,[&](QDialog* d){auto* link=d->findChild<QLabel*>("settingsBlastDownload");need(link&&link->openExternalLinks()&&link->text().contains("https://ftp.ncbi.nlm.nih.gov/blast/executables/blast+/LATEST/"),"Settings provides BLAST+ download link");d->findChild<QLineEdit*>("settingsBlastEmail")->setText("settings@example.org");d->findChild<QComboBox*>("settingsBlastNdb")->setCurrentText("refseq_rna");d->findChild<QSpinBox*>("settingsBlastHits")->setValue(25);d->findChild<QSpinBox*>("settingsLocalBlastThreads")->setValue(3);d->findChild<QLineEdit*>("settingsMakeblastdb")->setText("makeblastdb-path");d->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Apply)->click();d->reject();});service.reload();need(service.values().blastEmail=="settings@example.org"&&service.values().blastNucleotideDatabase=="refseq_rna"&&service.values().blastMaxHits==25&&service.values().localBlastThreads==3&&service.values().makeblastdbLauncher=="makeblastdb-path","BLAST defaults persist across reload");
     const auto persisted=service.values();
     settings(*existing,[&](QDialog* d){d->findChild<QPushButton*>("settingsUseAppearance")->click();need(d->findChild<QSpinBox*>("settingsFontSize")->value()==11&&d->findChild<QComboBox*>("settingsPalette")->currentIndex()==int(ResiduePalette::Classic),"Current appearance fills draft");d->findChild<QPushButton*>("settingsUseCode")->click();need(d->findChild<QComboBox*>("settingsCode")->currentData().toUInt()==1,"Current code fills draft");d->reject();});need(service.values()==persisted,"Draft copy does not commit implicitly");
     settings(*existing,[&](QDialog* d){d->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::RestoreDefaults)->click();d->reject();});need(service.values()==persisted,"Restore defaults is draft-only until Apply/OK");
-    const auto pickColor=[](QDialog* settingsDialog,const QString& symbol,const QColor& color,bool accept){
+    const auto pickColor=[](QDialog* settingsDialog,const QString& symbol,const QColor& color,bool accept,const QString& prefix="residueColor."){
         auto* tabs=settingsDialog->findChild<QTabWidget*>();
         for(int i=0;i<tabs->count();++i)if(tabs->tabText(i)=="Residue palette")tabs->setCurrentIndex(i);
-        auto* swatch=settingsDialog->findChild<QPushButton*>("residueColor."+symbol);
+        auto* swatch=settingsDialog->findChild<QPushButton*>(prefix+symbol);
         need(swatch&&swatch->isVisible(),"Custom palette swatch is directly available in Settings");
         bool opened=false;
         QTimer::singleShot(0,[&]{
@@ -97,6 +142,13 @@ int main(int argc,char** argv){QApplication::setAttribute(Qt::AA_DontUseNativeDi
     settings(*existing,[&](QDialog* dialog){
         pickColor(dialog,"U",QColor("#416283"),true);
         pickColor(dialog,"R",QColor("#653926"),true);
+        pickColor(dialog,"M",QColor("#315873"),true,"aminoColor.");
+        dialog->findChild<QPushButton*>("settingsRestoreAminoColors")->click();
+        need(dialog->findChild<QPushButton*>("aminoColor.M")->styleSheet().contains(
+                 default_amino_colors()[amino_palette_symbols.find('M')].name()),"Amino reset restores its own swatches");
+        need(dialog->findChild<QPushButton*>("residueColor.R")->styleSheet().contains("#653926"),
+             "Amino reset leaves nucleotide swatches alone");
+        pickColor(dialog,"M",QColor("#315873"),true,"aminoColor.");
         dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Apply)->click();
         dialog->reject();
     });
@@ -104,8 +156,9 @@ int main(int argc,char** argv){QApplication::setAttribute(Qt::AA_DontUseNativeDi
     auto customColors=persisted.customResidueColors;
     customColors[custom_palette_symbols.find('U')]=QColor("#416283");
     customColors[custom_palette_symbols.find('R')]=QColor("#653926");
-    need(service.values().palette==ResiduePalette::Custom&&service.values().customResidueColors==customColors,
-         "Both nucleotide and IUPAC colors persist across reload");
+    need(service.values().palette==ResiduePalette::Custom&&service.values().customResidueColors==customColors&&
+         service.values().aminoColors[amino_palette_symbols.find('M')]==QColor("#315873"),
+         "Nucleotide, IUPAC and amino acid colors persist across reload");
     settings(*existing,[&](QDialog* dialog){
         auto* swatch=dialog->findChild<QPushButton*>("residueColor.U");
         need(swatch&&swatch->styleSheet().contains("#416283"),"Settings reloads the saved swatches");

@@ -26,8 +26,6 @@
 
 namespace kleiotide {
 namespace {
-struct AAPaint {QColor fill,ink,onFill;};
-const std::array<AAPaint,128>& aa_paints(){static const auto paints=[]{std::array<AAPaint,128> result{};for(unsigned i=0;i<128;++i){const auto rgb=amino_acid_color(static_cast<char>(i));if(rgb){const auto fill=QColor::fromRgb(rgb);result[i]={fill,on_white(fill),black_or_white(fill)};}else result[i]={Qt::transparent,QColor(65,70,75),QColor(25,25,25)};}return result;}();return paints;}
 QString utf8(const std::string& s) { return QString::fromUtf8(s.data(), static_cast<qsizetype>(s.size())); }
 int scroll_range(std::size_t length, int visible) {
     const auto v = static_cast<std::size_t>(std::max(visible, 1));
@@ -182,7 +180,7 @@ void AlignmentView::changeEvent(QEvent* event) {
     QAbstractScrollArea::changeEvent(event);
     if (event->type() == QEvent::FontChange) {
         update_metrics(); clear_render_cache(); refresh();
-    }
+    } else if (event->type()==QEvent::PaletteChange) refresh_theme();
 }
 void AlignmentView::ensure_render_cache() {
     const auto dpr = viewport()->devicePixelRatioF();
@@ -190,35 +188,44 @@ void AlignmentView::ensure_render_cache() {
     const qint64 budget = static_cast<qint64>(std::ceil(viewport()->width() * dpr))
         * static_cast<qint64>(std::ceil(viewport()->height() * dpr)) * 8;
     tiles_.setMaxCost(static_cast<int>(std::clamp<qint64>(budget, 32 * 1024 * 1024, 128 * 1024 * 1024)));
-    if (qFuzzyCompare(cacheDpr_, dpr)) return;
+    const auto background=palette().color(QPalette::Base);
+    if (qFuzzyCompare(cacheDpr_,dpr)&&glyphBackground_==background) return;
+    glyphBackground_=background;
     tiles_.clear(); names_.clear();
     cacheDpr_ = dpr;
     // Rasterize once per font/DPI/style, including dot and selection variants.
-    const bool dark=palette().color(QPalette::Base).lightness()<128;
-    const auto ink=[this,dark](QColor c){return dark?on_dark(c,palette().color(QPalette::Base)):c;};
+    const bool dark=background.lightness()<128;
+    for (std::size_t i=0;i<aminoPaints_.size();++i) {
+        const auto symbol=static_cast<char>(std::toupper(static_cast<unsigned char>(i)));
+        const auto at=amino_palette_symbols.find(symbol);
+        const auto rgb=amino_acid_color(symbol);
+        const auto fill=at!=std::string_view::npos?aminoColors_[at]:
+                        rgb?QColor::fromRgb(rgb):QColor{};
+        aminoPaints_[i]=fill.isValid()?AminoPaint{fill,on_white(fill),black_or_white(fill)}:
+                AminoPaint{QColor{},QColor(65,70,75),QColor(25,25,25)};
+    }
     for (std::size_t c = 0; c < glyphs_.size(); ++c) {
-        const auto style=residue_paint(static_cast<char>(c),residuePalette_,residueDisplay_,false,&customColors_);
-        auto render=[&](QPixmap& glyph,char symbol,QColor foreground,QColor background){
+        const auto style=alignment_residue_paint(static_cast<char>(c),residuePalette_,residueDisplay_,customColors_,background);
+        auto render=[&](QPixmap& glyph,char symbol,QColor foreground,QColor glyphFill){
             glyph=QPixmap(static_cast<int>(std::ceil(cellWidth_*dpr)),static_cast<int>(std::ceil(rowHeight_*dpr)));
-            glyph.setDevicePixelRatio(dpr);glyph.fill(background);
+            glyph.setDevicePixelRatio(dpr);glyph.fill(glyphFill);
             if(c<32||c==127)return;
             QPainter painter(&glyph);painter.setFont(font());painter.setPen(foreground);
             painter.drawText(QRect(0,0,cellWidth_,rowHeight_),Qt::AlignCenter,QString(QChar::fromLatin1(symbol)));
         };
-        const auto onBase=residueDisplay_==ResidueDisplay::Backgrounds?style.foreground:
-            residueDisplay_==ResidueDisplay::Monochrome&&dark?palette().color(QPalette::Text):ink(style.foreground);
-        render(glyphs_[c],static_cast<char>(c),onBase,
-            dark&&residueDisplay_!=ResidueDisplay::Backgrounds?Qt::transparent:style.background);
-        const auto letters=residue_paint(static_cast<char>(c),residuePalette_,ResidueDisplay::Letters,false,&customColors_);
-        render(markedGlyphs_[c],static_cast<char>(c),ink(letters.foreground),Qt::transparent);
+        render(glyphs_[c],static_cast<char>(c),style.foreground,style.background);
+        const auto letters=alignment_residue_paint(static_cast<char>(c),residuePalette_,ResidueDisplay::Letters,customColors_,background);
+        render(markedGlyphs_[c],static_cast<char>(c),letters.foreground,Qt::transparent);
         render(maskGlyphs_[c],static_cast<char>(c),dark?palette().color(QPalette::Text):QColor(65,70,75),Qt::transparent);
         render(plainGlyphs_[c],static_cast<char>(c),QColor(32,32,32),Qt::transparent);
         render(searchGlyphs_[c],static_cast<char>(c),QColor(32,32,32),QColor(231,164,255));
         render(dotGlyphs_[c],'.',residueDisplay_==ResidueDisplay::Backgrounds?style.foreground:dark?QColor(190,201,218):residueDisplay_==ResidueDisplay::Monochrome?QColor(32,32,32):QColor(65,70,75),dark&&residueDisplay_!=ResidueDisplay::Backgrounds?Qt::transparent:style.background);
         if(residueDisplay_==ResidueDisplay::Backgrounds){
-            const auto background=opposite_color(style.background),foreground=opposite_color(style.foreground);
-            render(invertedGlyphs_[c],static_cast<char>(c),foreground,background);
-            render(invertedDotGlyphs_[c],'.',foreground,background);
+            const bool darkGap=dark&&display_gap(static_cast<char>(c));
+            const auto selectedBackground=darkGap?QColor("#cfd3da"):opposite_color(style.background);
+            const auto selectedInk=darkGap?QColor(Qt::black):opposite_color(style.foreground);
+            render(invertedGlyphs_[c],static_cast<char>(c),selectedInk,selectedBackground);
+            render(invertedDotGlyphs_[c],'.',selectedInk,selectedBackground);
         }
     }
 }
@@ -254,7 +261,7 @@ const QPixmap& AlignmentView::row_tile(const Sequence& row,std::size_t tile,Tile
                 if(partial){painter.setPen(QColor(165,65,20));painter.drawLine(x+1,rowHeight_-2,x+cellWidth_-2,rowHeight_-2);}continue;
             }
             if(translated||row.kind==RowKind::Protein){
-                char amino=0;QString label;std::uint32_t rgb=0;bool flag=false;
+                char amino=0;QString label;bool flag=false;
                 if(translated&&c<translation_->map.at.size()&&translation_->map.at[c]>=0){
                     const auto slot=static_cast<std::size_t>(translation_->map.at[c]);const auto& call=translated->calls[slot];const auto& span=translation_->map.codons[slot];amino=call.amino;flag=(call.flags&(PartialGap|PossibleStop|ContextStop))!=0;
                     if(aminoLetters_){if(c==span.columns[span.cells/2])label=QString(QChar::fromLatin1(amino));}
@@ -268,16 +275,22 @@ const QPixmap& AlignmentView::row_tile(const Sequence& row,std::size_t tile,Tile
                     painter.drawText(QRect(x,0,cellWidth_,rowHeight_),Qt::AlignCenter,label);
                     continue;
                 }
-                rgb=amino_acid_color(amino);
+                if (dark && residueDisplay_==ResidueDisplay::Backgrounds && !marked && is_gap(symbols[c])) {
+                    const auto symbol=static_cast<unsigned char>(symbols[c]);
+                    painter.drawPixmap(QPoint(x,0),inverted?invertedGlyphs_[symbol]:glyphs_[symbol]);
+                    continue;
+                }
+                const auto& paint=aminoPaints_[static_cast<unsigned char>(amino)<128?
+                                               static_cast<unsigned char>(amino):static_cast<unsigned char>('X')];
                 const bool background=translated||residueDisplay_==ResidueDisplay::Backgrounds;
-                if(inverted) painter.fillRect(x,0,cellWidth_,rowHeight_,opposite_color(rgb?QColor::fromRgb(rgb):QColor(Qt::white)));
-                else if(!marked&&!darkText&&rgb&&residueDisplay_!=ResidueDisplay::Monochrome&&background)painter.fillRect(x,0,cellWidth_,rowHeight_,QColor::fromRgb(rgb));
-                const auto& paint=aa_paints()[static_cast<unsigned char>(amino)<128?static_cast<unsigned char>(amino):static_cast<unsigned char>('X')];
+                const bool filled=paint.fill.isValid() && residueDisplay_!=ResidueDisplay::Monochrome && background;
+                if(inverted) painter.fillRect(x,0,cellWidth_,rowHeight_,opposite_color(filled?paint.fill:QColor(Qt::white)));
+                else if(!marked&&!darkText&&filled) painter.fillRect(x,0,cellWidth_,rowHeight_,paint.fill);
                 auto ink=darkText?QColor(25,25,25):residueDisplay_==ResidueDisplay::Monochrome?
                     palette().color(QPalette::Text):background?paint.onFill:paint.ink;
                 if (marked) ink=translated&&!aminoLetters_?
                     residue_paint(symbols[c],residuePalette_,ResidueDisplay::Letters,false,&customColors_).foreground:paint.ink;
-                if (dark && (marked||(!background&&!darkText))) ink=on_dark(ink,palette().color(QPalette::Base));
+                if (dark && (marked||(!filled&&!darkText&&!inverted))) ink=on_dark(ink,palette().color(QPalette::Base));
                 painter.setPen(inverted?opposite_color(ink):ink);painter.drawText(QRect(x,0,cellWidth_,rowHeight_),Qt::AlignCenter,label);
                 if(flag){painter.setPen(QColor(130,50,0));painter.drawLine(x+1,rowHeight_-2,x+cellWidth_-2,rowHeight_-2);}
                 continue;
@@ -323,6 +336,10 @@ void AlignmentView::set_custom_residue_colors(const CustomResidueColors& colors)
     if(customColors_==colors)return;
     customColors_=colors;
     if(residuePalette_==ResiduePalette::Custom){clear_render_cache();viewport()->update();}
+}
+void AlignmentView::set_amino_colors(const AminoResidueColors& colors) {
+    if(aminoColors_==colors)return;
+    aminoColors_=colors;refresh_theme();
 }
 void AlignmentView::set_residue_display(ResidueDisplay display) {
     if(residueDisplay_==display)return;
@@ -393,9 +410,9 @@ void AlignmentView::paintEvent(QPaintEvent* event) {
     for (std::size_t c = firstCol>=10?firstCol-10:0; c < columnEnd+10; ++c) {
         const int center = nameWidth_ + (static_cast<int>(c)-static_cast<int>(firstCol))*cellWidth_ + cellWidth_/2;
         const int length = (c+1)%10 == 0 ? 8 : (c+1)%5 == 0 ? 5 : 3;
-        const int base=rulerHeight_-(codonRuler_?16:0);
-        p.drawLine(center,base-length,center,base-1);
-        if(codonRuler_&&c<document_->columns()){const auto phase=translation_&&translation_->content==document_->content_id()&&c<translation_->map.phases.size()?translation_->map.phases[c]:document_->partitions().empty()?coding_phase(document_->translation_settings(),c):0;p.setPen(dark?nameText:QColor(65,70,85));p.drawText(QRect(center-cellWidth_/2,base,cellWidth_,16),Qt::AlignCenter,phase?QString::number(phase):QString("·"));p.setPen(nameText);}
+        const int rulerBase=rulerHeight_-(codonRuler_?16:0);
+        p.drawLine(center,rulerBase-length,center,rulerBase-1);
+        if(codonRuler_&&c<document_->columns()){const auto phase=translation_&&translation_->content==document_->content_id()&&c<translation_->map.phases.size()?translation_->map.phases[c]:document_->partitions().empty()?coding_phase(document_->translation_settings(),c):0;p.setPen(dark?nameText:QColor(65,70,85));p.drawText(QRect(center-cellWidth_/2,rulerBase,cellWidth_,16),Qt::AlignCenter,phase?QString::number(phase):QString("·"));p.setPen(nameText);}
         if ((c+1)%10 == 0) {
             const auto label = QString::number(static_cast<qulonglong>(c+1));
             const int width = QFontMetrics(rulerFont).horizontalAdvance(label) + 4;
@@ -435,11 +452,12 @@ void AlignmentView::paintEvent(QPaintEvent* event) {
                                  y, static_cast<int>(b - a) * cellWidth_, rowHeight_) : QRect{};
         };
         const auto selectedRect = fragment_rect(0);
-        if (!selectedRect.isEmpty()) p.fillRect(selectedRect,selectionColor);
-        if (!fragment_ && caretId_ && *caretId_ == row.id && caretColumn_ >= firstCol && caretColumn_ < columnEnd) {
-            p.fillRect(QRect(nameWidth_ + static_cast<int>(caretColumn_ - firstCol) * cellWidth_,
-                             y, cellWidth_, rowHeight_), QColor(225, 235, 251));
-        }
+        const bool atCaret=!fragment_&&caretId_&&*caretId_==row.id&&caretColumn_>=firstCol&&caretColumn_<columnEnd;
+        const QRect caretCell=atCaret&&!insertionBoundary_?
+            QRect(nameWidth_+static_cast<int>(caretColumn_-firstCol)*cellWidth_,y,cellWidth_,rowHeight_):QRect{};
+        const auto selectedCells=selectedRect.united(caretCell);
+        const auto selectionFill=atCaret?QColor(225,235,251):selectionColor;
+        if(!selectedCells.isEmpty())p.fillRect(selectedCells,selectionFill);
         auto paint_tiles=[&](const QRect& dirty,TileStyle style){
             if(dirty.isEmpty())return;
             // Scrolling a selected block can expose two separated edge strips.
@@ -461,16 +479,15 @@ void AlignmentView::paintEvent(QPaintEvent* event) {
         };
         paint_tiles(bodyDirty,TileStyle::Normal);
         const bool invertSelection=residueDisplay_==ResidueDisplay::Backgrounds;
-        if((residueDisplay_==ResidueDisplay::Backgrounds||translationEnabled_||row.kind==RowKind::Protein)&&!selectedRect.isEmpty()){
-            p.save();p.setClipRect(selectedRect,Qt::IntersectClip);
-            p.fillRect(selectedRect,selectionColor);
-            paint_tiles(bodyDirty.intersected(selectedRect),invertSelection?TileStyle::Inverted:TileStyle::DarkText);p.restore();
+        if((invertSelection||translationEnabled_||row.kind==RowKind::Protein||dark)&&!selectedCells.isEmpty()){
+            p.save();p.setClipRect(selectedCells,Qt::IntersectClip);
+            p.fillRect(selectedCells,selectionFill);
+            paint_tiles(bodyDirty.intersected(selectedCells),invertSelection?TileStyle::Inverted:TileStyle::DarkText);
+            p.restore();
         }
         if(sitesCurrent&&row.kind==siteMolecule_&&(!siteRowsRestricted_||siteRows_.contains(row.id))){
             // Paint only visible bands, after residue tiles and outside selection.
-            QRegion selectionRegion(selectedRect);
-            if(!fragment_&&caretId_&&*caretId_==row.id&&caretColumn_>=firstCol&&caretColumn_<columnEnd)
-                selectionRegion+=QRect(nameWidth_+static_cast<int>(caretColumn_-firstCol)*cellWidth_,y,cellWidth_,rowHeight_);
+            const QRegion selectionRegion(selectedCells);
             p.save();p.setClipRegion(QRegion(QRect(nameWidth_,y,std::max(0,viewport()->width()-nameWidth_),rowHeight_)).subtracted(selectionRegion),Qt::IntersectClip);
             auto shade=siteColor_;
             shade.setAlpha(residueDisplay_==ResidueDisplay::Backgrounds?115:80);
@@ -497,7 +514,8 @@ void AlignmentView::paintEvent(QPaintEvent* event) {
                 auto shade=color;shade.setAlpha(dark?72:105);
                 for (auto c=start;c<finish;++c) {
                     const QRect cell(nameWidth_+static_cast<int>(c-firstCol)*cellWidth_,y,cellWidth_,rowHeight_);
-                    if (!invertSelection || !selectedRect.intersects(cell)) {
+                    const bool selected=selectedCells.intersects(cell);
+                    if (!selected) {
                         p.save();p.setClipRect(cell,Qt::IntersectClip);
                         p.fillRect(cell,base);
                         p.fillRect(cell,shade);
@@ -506,7 +524,7 @@ void AlignmentView::paintEvent(QPaintEvent* event) {
                     }
                     p.setBrush(Qt::NoBrush);
                     p.setPen(dark?color.lighter(150):color.darker(155));
-                    p.drawRect(cell.adjusted(0,0,-1,-1));
+                    p.drawRect(selected?cell.adjusted(1,1,-2,-2):cell.adjusted(0,0,-1,-1));
                 }
             }
             p.restore();

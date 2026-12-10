@@ -16,6 +16,7 @@
 #include <QPushButton>
 #include <QStandardPaths>
 #include <QTableView>
+#include <QTabWidget>
 #include <QTemporaryDir>
 #include <QTimer>
 #include <fstream>
@@ -216,6 +217,18 @@ int main(int argc, char **argv) {
               d->grab().save(QString::fromLocal8Bit(argv[1]) +
                              "/local-options-" + program + ".png");
             }
+            auto* tabs=d->findChild<QTabWidget*>();
+            need(tabs&&tabs->currentIndex()==0,"Search opens on Options");
+            auto* save=child<QPushButton>(*d,"localBlastSaveTable");
+            need(!save->isVisible(),"Save table is only visible on Results");
+            tabs->setCurrentIndex(1);
+            QApplication::processEvents();
+            const auto startRect=child<QPushButton>(*d,"localBlastStart")->geometry();
+            const auto closeRect=child<QPushButton>(*d,"localBlastClose")->geometry();
+            need(save->isVisible()&&startRect.right()<save->geometry().left()&&
+                 save->geometry().right()<closeRect.left()&&save->geometry().y()==startRect.y()&&
+                 save->geometry().y()==closeRect.y(),"Results footer order is Search, Save table, Close");
+            tabs->setCurrentIndex(0);
             if (!real) {
               search.stop();
               d->reject();

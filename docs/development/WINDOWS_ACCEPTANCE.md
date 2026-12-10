@@ -2,9 +2,13 @@
 
 This record summarizes reported native testing; it is distinct from automated fixture results. Tests not expressly reported remain unestablished.
 
+## 0.31.4 RC 1 testing
+
+Native Windows acceptance is pending. See the [focused checklist](TESTING.md#0314-focused-acceptance).
+
 ## 0.31.3 RC 1 testing
 
-Native Windows acceptance is pending. See the [focused checklist](TESTING.md#0313-focused-acceptance).
+The Windows laptop passed all 54 release tests and the focused checks for partitions, motif mismatches, identifier matching, trace gain, colored highlights, gap locking, the NCBI BLAST footer and dependency removal. Dark mode failed focused acceptance because switching themes changed toolbar geometry and left stale or low-contrast colors. Dependency management was tested on Windows only. MSVC reported C4456 for the ruler’s local variable in alignment_view.cpp.
 
 ## 0.31.2 RC 1 testing
 

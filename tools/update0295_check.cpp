@@ -31,6 +31,7 @@
 #include <QTemporaryDir>
 #include <QThread>
 #include <QTimer>
+#include <QToolBar>
 #include <QWheelEvent>
 #include <algorithm>
 #include <array>
@@ -248,14 +249,41 @@ int main(int argc,char** argv) {
         view->select_fragment({{1},2,1});
         require(gain->value()==10,"The original trace still uses its own gain");
         gain->setValue(100);
-        const auto initialDark=child<QAction>(window,"darkModeToggle")->isChecked();
-        if (!initialDark) trigger("darkModeToggle");
-        require(wait_for([&]{return view->palette().color(QPalette::Base).lightness()<128;}),
-                "Dark mode reaches the alignment palette");
-        if (!initialDark) {
+        auto* toolbar=child<QToolBar>(window,"editingToolbar");
+        const auto positions=[&]{
+            std::vector<QRect> result;
+            for (auto* action:toolbar->actions())
+                if (auto* widget=toolbar->widgetForAction(action)) result.push_back(widget->geometry());
+            return result;
+        };
+        auto* themedOverview=child<QWidget>(window,"alignmentOverview");
+        const auto dark=[&]{return view->palette().color(QPalette::Base).lightness()<128;};
+        if (dark()) trigger("darkModeToggle");
+        app.processEvents();
+        const auto style=QApplication::style();
+        const auto geometry=positions();
+        const auto icons=[&]{
+            std::vector<QImage> result;
+            for (const auto* name:{"editUndo","editRedo","motifSearchToggle","translationToggle",
+                                  "identityDots","residueDisplay.monochrome"})
+                result.push_back(child<QAction>(window,name)->icon().pixmap(20,20).toImage());
+            return result;
+        };
+        const auto lightIcons=icons();
+        for (int repeat=0;repeat<2;++repeat) {
             trigger("darkModeToggle");
-            require(wait_for([&]{return view->palette().color(QPalette::Base).lightness()>=128;}),
-                    "Light mode restores the alignment palette");
+            require(wait_for([&]{return dark()&&themedOverview->palette().color(QPalette::Base).lightness()<128;}),
+                    "Dark mode reaches alignment and overview");
+            require(QApplication::style()==style&&positions()==geometry,"Dark mode uses the original toolbar layout");
+            const auto darkIcons=icons();
+            require(std::equal(lightIcons.begin(),lightIcons.end(),darkIcons.begin(),
+                [](const auto& light,const auto& shaded){return light!=shaded;}),
+                "Toolbar artwork is redrawn for dark mode");
+            trigger("darkModeToggle");
+            require(wait_for([&]{return !dark()&&themedOverview->palette().color(QPalette::Base).lightness()>=128;}),
+                    "Light mode restores alignment and overview");
+            require(QApplication::style()==style&&positions()==geometry&&icons()==lightIcons,
+                    "Light mode restores toolbar artwork without moving controls");
         }
         view->select_fragment({{2},0,1});
 
@@ -469,9 +497,25 @@ int main(int argc,char** argv) {
         };
         const QImage before=grabAlignment();
         require(!before.isNull(),"Capture the two unmarked residues");
+        const QRect markedCell(cellLeft(1),rowTop(3),view->cell_width(),view->row_height());
+        const auto selectedPixels=[&](ResidueDisplay display) {
+            view->set_residue_display(display);
+            view->select_fragment({{4},1,1});
+            return grabAlignment();
+        };
+        const auto plainSelection=selectedPixels(ResidueDisplay::Letters);
+        const auto coloredSelection=selectedPixels(ResidueDisplay::Backgrounds);
         view->select_fragment({{4},1,2});
         trigger("highlightSelectedBases");
         require(marked(4,1)&&marked(4,2)&&!marked(4,0),"Manual marks apply to selected cells in an untraced row");
+        for (const auto display:{ResidueDisplay::Letters,ResidueDisplay::Backgrounds}) {
+            const auto selected=selectedPixels(display);
+            const auto& unmarked=display==ResidueDisplay::Letters?plainSelection:coloredSelection;
+            const auto interior=device_pixels(selected,markedCell.adjusted(3,3,-3,-3));
+            require(selected.copy(interior)==unmarked.copy(interior),"Selection maintains its usual fill over manual marks");
+            const auto full=device_pixels(selected,markedCell);
+            require(selected.copy(full)!=unmarked.copy(full),"A selected manual mark retains its border");
+        }
         view->clear_residue_selection();
         const QImage after=grabAlignment();
         require(before.size()==after.size()&&before!=after,"Manual highlight changes colored cells");

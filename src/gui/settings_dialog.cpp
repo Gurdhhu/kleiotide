@@ -4,6 +4,7 @@
 #include "gui/blast_data.hpp"
 #include "gui/mafft_dialog.hpp"
 #include "gui/residue_palette_dialog.hpp"
+#include "gui/appearance_theme.hpp"
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDesktopServices>
@@ -88,6 +89,7 @@ void show_settings(
     form->addRow(l);
   };
   auto *look = page("Appearance and editing");
+  auto *dark = check(look, "settingsDarkMode", "Dark mode");
   QFontComboBox family;
   family.setObjectName("settingsFont");
   family.setFontFilters(QFontComboBox::MonospacedFonts);
@@ -101,7 +103,6 @@ void show_settings(
   auto *display =
       combo(look, "settingsDisplay", "Residue display",
             {"Colored letters", "Monochrome", "Colored backgrounds"});
-  auto *dark = check(look, "settingsDarkMode", "Dark mode");
   auto *dots = check(look, "settingsDots", "Identity dots");
   QLabel preview;
   preview.setObjectName("settingsPreview");
@@ -135,6 +136,14 @@ void show_settings(
   note(palettePage,"Click a base or IUPAC symbol to change its color. Editing a color selects the Custom palette.");
   auto* colorEditor=new ResidueColorEditor(&dialog);
   palettePage->addRow(colorEditor);
+  auto* aminoGroup=new QGroupBox("Amino acid palette",&dialog);
+  auto* aminoLayout=new QVBoxLayout(aminoGroup);
+  auto* aminoHelp=new QLabel("These colors apply to protein alignments and the translation view.",aminoGroup);
+  aminoHelp->setWordWrap(true);
+  aminoLayout->addWidget(aminoHelp);
+  auto* aminoEditor=new AminoColorEditor(aminoGroup);
+  aminoLayout->addWidget(aminoEditor);
+  palettePage->addRow(aminoGroup);
   auto *memory = page("Memory and performance");
   auto *bulk = spin(memory, "settingsBulkMiB",
                     "Additional bulk-edit working limit", 1, 65536, " MiB");
@@ -307,7 +316,7 @@ void show_settings(
   localNmask->setToolTip("Mask simple repetitive nucleotide regions during the search.");blastNmask->setToolTip(localNmask->toolTip());
   auto *localPmask =
       check(local, "settingsLocalBlastPmask", "Protein SEG filtering");
-  note(local, "Install NCBI BLAST+ separately. Create databases from FASTA or "
+  note(local, "You can install NCBI BLAST+ separately. Create databases from FASTA or "
               ".kleio files in the BLAST menu. Local searches use these tools "
               "on this computer.");
   auto* blastDownload=new QLabel("Get the package matching your operating system: <a href=\"https://ftp.ncbi.nlm.nih.gov/blast/executables/blast+/LATEST/\">Download BLAST+</a>.<br>If you use BLAST+, cite <a href=\"https://doi.org/10.1186/1471-2105-10-421\">Camacho et al. (2009)</a>.");
@@ -355,15 +364,16 @@ void show_settings(
   };
   auto render = [&] {
     QPixmap pixmap(360, 65);
-    pixmap.fill(Qt::white);
+    const auto background=dark->isChecked()?dark_alignment_background():QColor(Qt::white);
+    pixmap.fill(background);
     QPainter p(&pixmap);
     p.setFont(chosenFont());
     const QFontMetrics fm(chosenFont());
     int x = 6;
     for (char c : std::string("ACGTURY N~-")) {
       const auto paint =
-          residue_paint(c, static_cast<ResiduePalette>(palette->currentIndex()),
-                        static_cast<ResidueDisplay>(display->currentIndex()),false,&colorEditor->colors());
+          alignment_residue_paint(c, static_cast<ResiduePalette>(palette->currentIndex()),
+                        static_cast<ResidueDisplay>(display->currentIndex()),colorEditor->colors(),background);
       const int width =
           std::max(12, fm.horizontalAdvance(QChar::fromLatin1(c)) + 4);
       p.fillRect(x, 4, width, 56, paint.background);
@@ -379,6 +389,7 @@ void show_settings(
     p.font = chosenFont();
     p.palette = static_cast<ResiduePalette>(palette->currentIndex());
     p.customResidueColors = colorEditor->colors();
+    p.aminoColors = aminoEditor->colors();
     p.display = static_cast<ResidueDisplay>(display->currentIndex());
     p.identityDots = dots->isChecked();
     p.viewOnly = mode->currentIndex() == 1;
@@ -430,6 +441,7 @@ void show_settings(
   auto fill = [&](const AppPreferences &p) {
     seed = p;
     colorEditor->set_colors(p.customResidueColors);
+    aminoEditor->set_colors(p.aminoColors);
     family.setCurrentFont(p.font);
     points->setValue(p.font.pointSize());
     bold->setChecked(p.font.bold());
@@ -491,7 +503,7 @@ void show_settings(
                    [&] { render(); });
   for (auto *s : {points})
     QObject::connect(s, &QSpinBox::valueChanged, &dialog, [&] { render(); });
-  for (auto *c : {bold, italic})
+  for (auto *c : {bold, italic, dark})
     QObject::connect(c, &QCheckBox::toggled, &dialog, [&] { render(); });
   for (auto *c : {palette, display})
     QObject::connect(c, &QComboBox::currentIndexChanged, &dialog,
@@ -501,6 +513,7 @@ void show_settings(
     p.font = appearance.font;
     p.palette = appearance.palette;
     p.customResidueColors=appearance.customResidueColors;
+    p.aminoColors=appearance.aminoColors;
     p.display = appearance.display;
     p.identityDots = appearance.identityDots;
     p.darkMode = appearance.darkMode;

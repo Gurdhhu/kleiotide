@@ -51,7 +51,29 @@ QString code_name(const GeneticCode& code){
     default:{auto name=QString::fromStdString(code.name).simplified();name.replace("Mitochondrial","mito.").replace("Alternative","Alt.");return name;}
     }
 }
-QIcon translation_icon(){QPixmap p(24,24);p.fill(Qt::transparent);QPainter q(&p);q.setPen(QColor(30,75,130));auto f=q.font();f.setBold(true);f.setPixelSize(10);q.setFont(f);q.drawText(QRect(0,0,24,12),Qt::AlignCenter,"ATG");q.setPen(QColor(130,40,150));q.drawText(QRect(0,11,24,13),Qt::AlignCenter,"M");return QIcon(p);}
+QIcon translation_icon(bool dark){
+    QPixmap icon(24,24);icon.fill(Qt::transparent);
+    QPainter painter(&icon);
+    auto font=painter.font();font.setBold(true);font.setPixelSize(10);painter.setFont(font);
+    painter.setPen(dark?QColor("#9acaff"):QColor(30,75,130));
+    painter.drawText(QRect(0,0,24,12),Qt::AlignCenter,"ATG");
+    painter.setPen(dark?QColor("#efbaff"):QColor(130,40,150));
+    painter.drawText(QRect(0,11,24,13),Qt::AlignCenter,"M");
+    return QIcon(icon);
+}
+QIcon coding_icon(const QString& text,bool dark){
+    QPixmap icon(24,24);icon.fill(Qt::transparent);
+    QPainter painter(&icon);
+    auto font=painter.font();font.setBold(true);font.setPixelSize(10);painter.setFont(font);
+    painter.setPen(dark?QColor("#dcc3ff"):QColor(70,45,120));
+    painter.drawText(icon.rect(),Qt::AlignCenter,text);
+    return QIcon(icon);
+}
+}
+void TranslationUI::refresh_theme(bool dark){
+    enabled_->setIcon(translation_icon(dark));
+    letters_->setIcon(coding_icon("AA",dark));
+    ruler_->setIcon(coding_icon("123",dark));
 }
 void TranslationUI::fill_codes(QComboBox* box,const TranslationSettings& s){
     QSignalBlocker block(box);box->setEditable(false);box->clear();
@@ -64,13 +86,17 @@ void TranslationUI::fill_codes(QComboBox* box,const TranslationSettings& s){
     box->setCurrentIndex(box->findData(s.code));box->setMaxVisibleItems(15);box->setToolTip(box->currentData(Qt::ToolTipRole).toString());
 }
 TranslationUI::TranslationUI(MainWindow* w):QObject(w),w_(w){
-    enabled_=new QAction(translation_icon(),"Translation",this);enabled_->setObjectName("translationToggle");enabled_->setCheckable(true);enabled_->setToolTip("Toggle translation panel");top_menu(w,"View")->addAction(enabled_);auto* editingBar=w->findChild<QToolBar*>("editingToolbar");editingBar->insertAction(w->findChild<QAction*>("alignmentViewSeparator"),enabled_);
+    enabled_=new QAction(translation_icon(false),"Translation",this);enabled_->setObjectName("translationToggle");enabled_->setCheckable(true);enabled_->setToolTip("Toggle translation panel");top_menu(w,"View")->addAction(enabled_);auto* editingBar=w->findChild<QToolBar*>("editingToolbar");editingBar->insertAction(w->findChild<QAction*>("alignmentViewSeparator"),enabled_);
     w->addToolBarBreak();bar_=w->addToolBar("Translation");bar_->setObjectName("translationToolbar");bar_->setIconSize(QSize(28,28));bar_->setMovable(false);bar_->setFloatable(false);bar_->toggleViewAction()->setVisible(false);
     auto space=[&]{auto* spacer=new QWidget(bar_);spacer->setFixedWidth(8);spacer->setObjectName("translationControlSpacing");bar_->addWidget(spacer);};
-    auto toggle=[&](const char* text,const char* id,const char* tip){auto* a=bar_->addAction(text);a->setObjectName(id);a->setCheckable(true);a->setToolTip(tip);QPixmap icon(24,24);icon.fill(Qt::transparent);QPainter painter(&icon);auto f=painter.font();f.setBold(true);f.setPixelSize(10);painter.setFont(f);painter.setPen(QColor(70,45,120));painter.drawText(icon.rect(),Qt::AlignCenter,QString::fromLatin1(std::string_view(id)=="translationLetters"?"AA":"123"));a->setIcon(QIcon(icon));return a;};
+    auto toggle=[&](const char* text,const char* id,const char* tip){
+        auto* action=bar_->addAction(text);
+        action->setObjectName(id);action->setCheckable(true);action->setToolTip(tip);
+        return action;
+    };
     letters_=toggle("AA code","translationLetters","Show amino-acid labels over codons, including incomplete trailing codons. This preview uses View mode; choose Edit to return to nucleotide letters.");
     space();
-    ruler_=toggle("1 2 3","translationRuler","Show coding positions below alignment column numbers; dots indicate noncoding positions.");ruler_->setChecked(true);space();
+    ruler_=toggle("1 2 3","translationRuler","Show coding positions below alignment column numbers; dots indicate noncoding positions.");ruler_->setChecked(true);space();refresh_theme(false);
     bar_->addSeparator();auto* coding=new QToolButton(bar_);coding->setText("Set selection\ncoding");coding->setToolButtonStyle(Qt::ToolButtonTextOnly);coding->setMinimumWidth(105);coding->setToolTip("Set selection coding: assign coding phases or noncoding status to the selected alignment columns.");coding->setObjectName("codingColumns");coding->setPopupMode(QToolButton::InstantPopup);auto* menu=new QMenu(coding);coding->setMenu(menu);bar_->addWidget(coding);space();
     auto mutation = [this](QMenu* owner, const QString& label, std::function<void()> callback) {
         auto* action = owner->addAction(label);

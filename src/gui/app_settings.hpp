@@ -9,6 +9,7 @@ struct AppPreferences {
     QFont font;
     ResiduePalette palette=ResiduePalette::Classic;
     CustomResidueColors customResidueColors=default_residue_colors();
+    AminoResidueColors aminoColors=default_amino_colors();
     ResidueDisplay display=ResidueDisplay::Letters;
     bool darkMode=false;
     bool identityDots=false,viewOnly=false,insert=false,overviewVisible=true,traceVisible=true;

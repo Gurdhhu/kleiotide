@@ -37,6 +37,7 @@ private:
     std::unique_ptr<OverviewScan> scan_;
     std::vector<OverviewBin> bins_;
     QPixmap plot_;
+    QColor plotBackground_;
     QTimer debounce_,work_;
     std::uint64_t requested_=0;
     qreal dpr_=0;
