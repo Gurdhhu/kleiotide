@@ -95,7 +95,7 @@ private:
     // model's interpolation for inserted calls; they are never new evidence.
     std::vector<double> currentSamples_;
     std::vector<std::optional<std::size_t>> originalColumns_;
-    QPixmap traceLayer_,currentLayer_;
+    QPixmap traceLayer_,currentLayer_,selectedLayer_;
     // Only viewport-sized layers; selection and caret are drawn independently.
     bool renderDirty_=true;
 };
@@ -127,7 +127,7 @@ private:
     QSpinBox* gain_=nullptr;
     QHash<QString,int> gains_;
     QString gainKey_;
-    QLabel *source_=nullptr,*position_=nullptr,*legend_=nullptr;
+    QLabel *source_=nullptr,*position_=nullptr;
     TraceCanvas* canvas_=nullptr;
     QHash<quint64,int> traceChoices_;
     std::uint64_t state_=0;

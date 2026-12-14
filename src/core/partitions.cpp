@@ -193,6 +193,42 @@ void Document::replace_layout(std::vector<Partition> parts, const std::vector<Co
     execute(std::move(command));
 }
 
+void Document::replace_partition_scheme(std::vector<Partition> parts) {
+    validate_partitions(parts);
+    std::vector<ColumnRange> ranges;
+    const auto total=columns();
+    std::size_t start=0,old=0,oldStart=0;
+    for (auto& part:parts) {
+        if (part.width>total-start) throw std::invalid_argument("Partition widths must cover the alignment exactly.");
+        const ColumnRange range{start,part.width};
+        ranges.push_back(range);
+        if (partitions_.empty()) part.translation=slice_settings(translation_,range);
+        else {
+            const auto finish=start+part.width;
+            while (oldStart+partitions_[old].width<=start) oldStart+=partitions_[old++].width;
+            const auto& original=partitions_[old];
+            part.translation=slice_settings(original.translation,{start-oldStart,
+                std::min(finish,oldStart+original.width)-start});
+            if (finish>oldStart+original.width) {
+                std::string mask;
+                auto column=start;
+                while (column<finish) {
+                    const auto& segment=partitions_[old];
+                    const auto last=std::min(finish,oldStart+segment.width);
+                    const auto width=last-column;
+                    mask+=translation_mask(slice_settings(segment.translation,{column-oldStart,width}),width);
+                    column=last;
+                    if (column==oldStart+segment.width) oldStart+=partitions_[old++].width;
+                }
+                part.translation=annotate_from_mask(std::move(part.translation),mask,part.width);
+            }
+        }
+        start+=part.width;
+    }
+    if (start!=total||parts.empty()) throw std::invalid_argument("Partition widths must cover the alignment exactly.");
+    if(parts!=partitions_) replace_layout(std::move(parts),ranges);
+}
+
 void Document::split_partition(std::size_t column, std::string left, std::string right) {
     if (partitions_.empty()) {
         const auto width=columns();

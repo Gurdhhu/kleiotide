@@ -217,7 +217,9 @@ void AlignmentView::ensure_render_cache() {
         const auto letters=alignment_residue_paint(static_cast<char>(c),residuePalette_,ResidueDisplay::Letters,customColors_,background);
         render(markedGlyphs_[c],static_cast<char>(c),letters.foreground,Qt::transparent);
         render(maskGlyphs_[c],static_cast<char>(c),dark?palette().color(QPalette::Text):QColor(65,70,75),Qt::transparent);
-        render(plainGlyphs_[c],static_cast<char>(c),QColor(32,32,32),Qt::transparent);
+        const auto selectedInk=residueDisplay_==ResidueDisplay::Letters?
+            selection_letter_ink(letters.foreground,background):QColor(32,32,32);
+        render(plainGlyphs_[c],static_cast<char>(c),selectedInk,Qt::transparent);
         render(searchGlyphs_[c],static_cast<char>(c),QColor(32,32,32),QColor(231,164,255));
         render(dotGlyphs_[c],'.',residueDisplay_==ResidueDisplay::Backgrounds?style.foreground:dark?QColor(190,201,218):residueDisplay_==ResidueDisplay::Monochrome?QColor(32,32,32):QColor(65,70,75),dark&&residueDisplay_!=ResidueDisplay::Backgrounds?Qt::transparent:style.background);
         if(residueDisplay_==ResidueDisplay::Backgrounds){
@@ -291,6 +293,11 @@ const QPixmap& AlignmentView::row_tile(const Sequence& row,std::size_t tile,Tile
                 if (marked) ink=translated&&!aminoLetters_?
                     residue_paint(symbols[c],residuePalette_,ResidueDisplay::Letters,false,&customColors_).foreground:paint.ink;
                 if (dark && (marked||(!filled&&!darkText&&!inverted))) ink=on_dark(ink,palette().color(QPalette::Base));
+                if (darkText && translated && !aminoLetters_ && residueDisplay_==ResidueDisplay::Letters) {
+                    const auto backgroundColor=palette().color(QPalette::Base);
+                    const auto baseInk=alignment_residue_paint(symbols[c],residuePalette_,ResidueDisplay::Letters,customColors_,backgroundColor).foreground;
+                    ink=selection_letter_ink(baseInk,backgroundColor);
+                }
                 painter.setPen(inverted?opposite_color(ink):ink);painter.drawText(QRect(x,0,cellWidth_,rowHeight_),Qt::AlignCenter,label);
                 if(flag){painter.setPen(QColor(130,50,0));painter.drawLine(x+1,rowHeight_-2,x+cellWidth_-2,rowHeight_-2);}
                 continue;

@@ -11,6 +11,24 @@ ctest --test-dir build -C Release --output-on-failure
 
 On Windows the script tools/windows/validate.ps1 can configure/build/test with a specified QtRoot. GUI tests use disposable data and loopback HTTP, never NCBI. Optional installed BLAST+ validation sets KLEIOTIDE_TEST_REAL_BLAST=1 before running kleiotide_local_blast_check. Use isolated test preferences and synthetic/public inputs for external-tool tests.
 
+## 0.31.6 focused acceptance
+
+1. Open a dark session with partitions. Open Sequence, a context menu and the palette selector. Compare the disabled labels and subsection rules with the light theme. Check hyperlinks in About, BLAST and Settings and the partition dividers in the overview.
+2. With colored letters, select a block containing A, C, G and T in a dark alignment. Compare the selected hues with neighboring residues. Repeat in light mode, then switch to colored backgrounds and check that the usual selection coloring still works.
+3. Switch palettes with a trace visible. Check Current and Imported calls, selected calls, an edited call and a reversed trace in both themes and spacing modes. Check that the legend is gone and the source line keeps the filename, base-call count, orientation and partition name when available.
+4. Verify the palette order in the toolbar and View menu. Try AliView and SeaView on an alignment that includes gaps and ambiguity codes. Compare colored letters and colored backgrounds in each theme. Save a session using each new palette and reopen it.
+5. In Manage partitions, import a RAxML, RAxML-NG or NEXUS file that covers the alignment. Try an unpartitioned and a partitioned alignment, then Apply and Undo. Check labels, column order and trace links. Import a stepped or non-adjacent charset and check that the warning leaves the preview intact. Check overlaps, missing coverage and out-of-range columns.
+6. In Concatenate alignments, check the default Include current alignment state in empty, unpartitioned and partitioned windows. Add another file, toggle the checkbox off and back on, and check the resulting partition list and preview.
+7. With Kleiotide already running, open a FASTA and a .kleio through the file manager, including from behind a different application. Repeat with Open with and with more than one Kleiotide window open. Check that the newly opened alignment is presented in front.
+
+## 0.31.5 focused acceptance
+
+1. Open a chromatogram in a dark session and select several residues. Include an edited call, a gap and an unselected neighbor. Check that the selected calls are black on the pale band. Repeat on a reversed trace, in both spacing modes and with both selection colors. Clear the selection and confirm the usual text and trace colors.
+2. Keep one dark session and one light session open. In each, open Settings and a nested color picker, open a file picker, and try the Edit menu, a context menu and a drop-down. Each should match its owner. Leave a modeless window open while toggling its session theme. Check that other sessions keep their own palettes.
+3. In Help → About Kleiotide, click See LICENSE. Verify that a separate, themed window opens with selectable GPL text. Scroll to the bottom, close the viewer, and check that About is still open.
+4. In Settings → Residue palette, change an amino acid color and use Apply palette to current session beside the amino acid reset button. Verify the protein and translation displays. Change other settings in the same draft and confirm that the palette action applies only the amino acid colors. Cancel Settings and check that the applied palette is still visible and the saved defaults retain their previous values.
+5. On Appearance and editing, verify that both appearance actions sit side by side immediately above the main button row and are available without scrolling. Switch through the other tabs and check that both buttons are hidden. Compare the same layout at your usual Windows display scale.
+
 ## 0.31.4 focused acceptance
 
 1. Open a partitioned alignment with traces. Switch light → dark → light twice on Windows at your usual display scale. Compare the Edit/View and Overwrite/Insert switches, Undo/Redo (enabled and disabled), motif search, translation, identity dots, monochrome and the overview plot. Check that controls stay in place and the nucleotide G is gray in dark mode and black in light mode with colored letters.

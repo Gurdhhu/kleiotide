@@ -2,9 +2,17 @@
 
 This record summarizes reported native testing; it is distinct from automated fixture results. Tests not expressly reported remain unestablished.
 
+## 0.31.6 RC 1 testing
+
+Native Windows acceptance is pending. See the [focused checklist](TESTING.md#0316-focused-acceptance).
+
+## 0.31.5 RC 1 testing
+
+The Windows x64 laptop passed all 54 release tests and all five focused checks covering trace selection contrast, per-session dialog and menu palettes, the license viewer, the amino acid palette action, and the Appearance and editing footer.
+
 ## 0.31.4 RC 1 testing
 
-Native Windows acceptance is pending. See the [focused checklist](TESTING.md#0314-focused-acceptance).
+The Windows x64 laptop passed all 54 release tests and all seven focused checks, including stable theme switching, selection highlighting, dark mode scope, amino acid colors, motif and local BLAST controls, gap-lock icons, and managed MAFFT and BLAST+ paths. Follow-up testing found low contrast for selected trace calls in dark mode and requested matching palettes for dialogs and menus.
 
 ## 0.31.3 RC 1 testing
 

@@ -127,7 +127,7 @@ Turning recovery off does not delete previous checkpoints.
 
 ## Applying appearance to the current session
 
-Apply to current session on the appearance page explicitly applies the draft appearance/editing choices to this window without saving global defaults or changing its genetic code. Cancel does not undo that explicit action.
+**Use current session appearance as defaults** and **Apply to current session** appear together above the main buttons on the appearance page. **Apply to current session** applies the draft appearance and editing choices to this window without saving global defaults or changing its genetic code. Cancel does not undo that explicit action.
 
 ## BLAST defaults
 

@@ -21,6 +21,7 @@
 #include <QToolButton>
 #include <QSet>
 #include <QDropEvent>
+#include <QFile>
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QFutureWatcher>
@@ -348,11 +349,18 @@ private:
 
 class ConcatenationDialog final : public QDialog {
 public:
-    ConcatenationDialog(QWidget* parent,FastaImport initial) : QDialog(parent) {
+    ConcatenationDialog(QWidget* parent,FastaImport initial,std::shared_ptr<const Document> current)
+        : QDialog(parent),current_(std::move(current)) {
         setWindowTitle("Concatenate alignments");
         setObjectName("concatenationDialog");
         resize(850,640);
         auto* layout=new QVBoxLayout(this);
+        includeCurrent_=new QCheckBox("Include current alignment",this);
+        includeCurrent_->setObjectName("includeCurrentAlignment");
+        includeCurrent_->setToolTip("Add the current alignment and any partitions it already contains.");
+        includeCurrent_->setEnabled(bool(current_));
+        includeCurrent_->setChecked(bool(current_));
+        layout->addWidget(includeCurrent_);
         auto* inputHint=new QLabel("Drop alignment files here or click Browse. Drag to set partition order. Double-click to rename partition.",this);
         inputHint->setWordWrap(true);layout->addWidget(inputHint);
         list_=new InputList(this);list_->setObjectName("inputAlignments");layout->addWidget(list_,1);
@@ -368,7 +376,14 @@ public:
         actions->addStretch();layout->addLayout(actions);
         auto* form=new QFormLayout;
         molecule_=new QComboBox(this);molecule_->addItems({"Nucleotide","Protein"});
-        molecule_->setCurrentIndex(initial==FastaImport::ProteinAndMasks);
+        auto startsProtein=initial==FastaImport::ProteinAndMasks;
+        if (current_) {
+            const auto& rows=current_->rows();
+            if (std::none_of(rows.begin(),rows.end(),[](const auto& row){return row.kind==RowKind::Nucleotide;})&&
+                std::any_of(rows.begin(),rows.end(),[](const auto& row){return row.kind==RowKind::Protein;}))
+                startsProtein=true;
+        }
+        molecule_->setCurrentIndex(startsProtein);
         molecule_->setToolTip("Choose how to read FASTA files and which rows to take from Kleiotide sessions.");
         form->addRow("Molecule type",molecule_);
         mode_=new QComboBox(this);mode_->setObjectName("sampleMatching");
@@ -452,12 +467,19 @@ public:
         });
         QObject::connect(remove,&QPushButton::clicked,this,[this]{
             if (!list_->currentItem()) return;
-            delete list_->takeItem(list_->currentRow());refresh(loading_);
+            delete list_->takeItem(list_->currentRow());
+            if (!has_current_input()) {
+                const QSignalBlocker quiet(includeCurrent_);
+                includeCurrent_->setChecked(false);
+            }
+            refresh(loading_);
         });
         QObject::connect(clear,&QPushButton::clicked,this,[this]{
             if (list_->count() && QMessageBox::question(this,"Clear all partitions?",
                 "This removes all partitions from the list. The source files will stay on disk.",
                 QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)==QMessageBox::Yes) {
+                const QSignalBlocker quiet(includeCurrent_);
+                includeCurrent_->setChecked(false);
                 list_->clear();mappingCols_.clear();refresh(true);
             }
         });
@@ -493,13 +515,33 @@ public:
             refresh(false);
         });
         QObject::connect(configure,&QPushButton::clicked,this,[this]{assign_columns();refresh(false);});
+        QObject::connect(includeCurrent_,&QCheckBox::toggled,this,[this](bool include){
+            if (include) add_current_input();
+            else for (int i=list_->count()-1;i>=0;--i)
+                if (list_->item(i)->data(sourceKey).toString()=="current") delete list_->takeItem(i);
+            refresh(true);
+        });
         form_=form;
+        if (includeCurrent_->isChecked()) add_current_input();
         refresh(true);
     }
     ~ConcatenationDialog() override { if (cancel_) cancel_->store(true); }
     std::shared_ptr<Document> result;
 private:
-    struct Leaf { QString key,name;std::shared_ptr<Document> document;QString error; };
+    struct Leaf { QString key,name;std::shared_ptr<const Document> document;QString error; };
+    bool has_current_input() const {
+        for (int i=0;i<list_->count();++i)
+            if (list_->item(i)->data(sourceKey).toString()=="current") return true;
+        return false;
+    }
+    void add_current_input() {
+        auto* item=new QListWidgetItem("Current alignment");
+        item->setFlags(item->flags()|Qt::ItemIsEditable);
+        item->setData(sourceKey,"current");
+        item->setData(leafKey,"current");
+        item->setToolTip("Snapshot of the current alignment");
+        list_->insertItem(0,item);
+    }
     void add_files(const QStringList& files) {
         if (files.isEmpty()) return;
         for (const auto& file : files) {
@@ -555,7 +597,7 @@ private:
                         for (const auto& part : items) {
                             auto* block=new QListWidgetItem(style()->standardIcon(QStyle::SP_FileIcon),part.name);
                             block->setFlags(block->flags()|Qt::ItemIsEditable);
-                            block->setData(inputPath,path);block->setToolTip(path);
+                            block->setData(inputPath,path);block->setToolTip(path.isEmpty()?QString("Current alignment"):path);
                             block->setData(sourceKey,key);block->setData(leafKey,part.key);
                             list_->insertItem(slot++,block);
                         }
@@ -570,21 +612,25 @@ private:
         const auto type=molecule()==RowKind::Protein?FastaImport::ProteinAndMasks:FastaImport::NucleotideAndMasks;
         cancel_=std::make_shared<std::atomic_bool>(false);
         const auto cancel=cancel_;
-        watcher->setFuture(QtConcurrent::run([sources=std::move(sources),type,cancel] {
+        watcher->setFuture(QtConcurrent::run([sources=std::move(sources),type,cancel,current=current_] {
             Loaded loaded;
             for (const auto& [key,path] : sources) {
                 if (cancel->load()) break;
                 try {
+                    std::shared_ptr<const Document> doc=current;
+                    if (key!="current") {
 #ifdef _WIN32
-                    std::ifstream file(std::filesystem::path(path.toStdWString()),std::ios::binary);
+                        std::ifstream file(std::filesystem::path(path.toStdWString()),std::ios::binary);
 #else
-                    std::ifstream file(std::filesystem::path(path.toStdString()),std::ios::binary);
+                        std::ifstream file(std::filesystem::path(path.toStdString()),std::ios::binary);
 #endif
-                    if (!file) throw std::runtime_error("Could not open "+path.toStdString());
-                    auto doc=std::make_shared<Document>();
-                    if (QFileInfo(path).suffix().compare("kleio",Qt::CaseInsensitive)==0)
-                        *doc=std::move(read_session(file).document);
-                    else doc->load(read_fasta(file,[cancel]{return cancel->load();},type));
+                        if (!file) throw std::runtime_error("Could not open "+path.toStdString());
+                        auto loadedDoc=std::make_shared<Document>();
+                        if (QFileInfo(path).suffix().compare("kleio",Qt::CaseInsensitive)==0)
+                            *loadedDoc=std::move(read_session(file).document);
+                        else loadedDoc->load(read_fasta(file,[cancel]{return cancel->load();},type));
+                        doc=std::move(loadedDoc);
+                    }
                     if (doc->partitions().empty()) loaded[key].push_back({key,{},std::move(doc),{}});
                     else for (const auto& part : doc->partitions()) {
                         if (cancel->load()) return loaded;
@@ -745,7 +791,7 @@ private:
     QSpinBox *field_,*minimum_;
     QFormLayout* form_;
     QWidget *identifier_,*tableOptions_;
-    QCheckBox* minimumEnabled_;
+    QCheckBox *minimumEnabled_,*includeCurrent_;
     QLabel *notice_,*customLabel_,*identifierPreview_;
     CoverageTables* coverage_;
     QPushButton *open_,*export_;
@@ -755,14 +801,22 @@ private:
     bool hasHeaders_=true,loading_=false;
     unsigned loadGeneration_=0;
     std::shared_ptr<std::atomic_bool> cancel_;
+    std::shared_ptr<const Document> current_;
     TextTable table_;
     Inputs inputs_;
     std::optional<ConcatenationPreview> preview_;
 };
 }
 
-std::shared_ptr<Document> concatenate_dialog(QWidget* parent,FastaImport type) {
-    ConcatenationDialog dialog(parent,type);
+std::shared_ptr<Document> concatenate_dialog(QWidget* parent,FastaImport type,const Document& current) {
+    std::shared_ptr<const Document> snapshot;
+    if (current.columns()) {
+        std::vector<SequenceId> rows;
+        rows.reserve(current.rows().size());
+        for (const auto& row:current.rows()) rows.push_back(row.id);
+        snapshot=std::make_shared<Document>(current.subset(rows));
+    }
+    ConcatenationDialog dialog(parent,type,std::move(snapshot));
     return dialog.exec()==QDialog::Accepted?std::move(dialog.result):nullptr;
 }
 
@@ -959,6 +1013,28 @@ bool manage_partitions_dialog(QWidget* parent,Document& document,std::optional<s
         if (QMessageBox::question(&dialog,"Remove partition labels",message,
                                   QMessageBox::Yes|QMessageBox::Cancel)==QMessageBox::Yes)
             preview.clear_partitions();
+    });
+    QPushButton importFile("Import partition file…",&dialog);
+    importFile.setObjectName("importPartitionFile");
+    importFile.setEnabled(preview.columns()!=0);
+    importFile.setToolTip("Read a RAxML, RAxML-NG or NEXUS partition file into this preview.");
+    layout.addWidget(&importFile,0,Qt::AlignLeft);
+    QObject::connect(&importFile,&QPushButton::clicked,&dialog,[&]{
+        const auto path=choose_open_file(&dialog,"Import partition file",{},
+            "Partition files (*.txt *.part *.partition *.partitions *.nex *.nexus);;All files (*)");
+        if (path.isEmpty()) return;
+        try {
+            QFile file(path);
+            if (!file.open(QIODevice::ReadOnly)||file.size()>8*1024*1024)
+                throw std::runtime_error("Cannot read the partition file, or it exceeds 8 MiB.");
+            const auto text=file.readAll();
+            if(file.error()!=QFile::NoError) throw std::runtime_error("Could not finish reading the partition file.");
+            preview.replace_partition_scheme(parse_partition_scheme(
+                std::string_view(text.constData(),static_cast<std::size_t>(text.size())),preview.columns()));
+            list.clearSelection();
+            list.setCurrentRow(-1);
+            refresh();
+        } catch(const std::exception& error) { warn(&dialog,error); }
     });
     QDialogButtonBox buttons(QDialogButtonBox::Apply|QDialogButtonBox::Cancel,&dialog);layout.addWidget(&buttons);
     QObject::connect(&buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);

@@ -17,7 +17,7 @@ private:
 };
 class AminoColorEditor final : public QWidget {
 public:
-    explicit AminoColorEditor(QWidget* parent=nullptr);
+    AminoColorEditor(QWidget* parent,std::function<void(const AminoResidueColors&)> apply);
     const AminoResidueColors& colors() const { return colors_; }
     void set_colors(const AminoResidueColors& colors);
 private:

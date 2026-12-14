@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.31.6 — testing
+
+- Make dark menus easier to read with brighter separators and flat disabled text. Brighten dark-mode links and overview partition boundaries.
+- Keep nucleotide hues in selected alignment letters and chromatogram calls. Color chromatogram letters with the nucleotide palette and simplify the trace header.
+- Add AliView and SeaView palettes and reorder the palette selector.
+- Import a contiguous RAxML, RAxML-NG or NEXUS scheme through Manage partitions. Include the current alignment by default in concatenation.
+- Present sessions opened from the desktop file manager in front when the platform grants activation.
+
+## 0.31.5 — testing
+
+- Draw selected calls in black on the light selection band in the chromatogram, including in dark sessions.
+- Theme dialogs, file and color pickers, application menus, context menus, and drop-downs with the originating session palette.
+- Open the bundled GPL text from the LICENSE link in About.
+- Apply amino acid colors directly from the palette tab. Keep the two appearance actions together above the main Settings footer.
+
 ## 0.31.4 — testing
 
 - Keep toolbar positions and icon contrast stable when switching between light and dark. Theme defaults apply to new sessions, and a session can keep its own theme. The Settings font preview follows the draft theme.

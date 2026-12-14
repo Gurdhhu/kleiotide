@@ -4,6 +4,7 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QGridLayout>
+#include <QHBoxLayout>
 #include <QJsonObject>
 #include <QPushButton>
 #include <QVBoxLayout>
@@ -81,7 +82,7 @@ void ResidueColorEditor::set_colors(const CustomResidueColors& colors){
     colors_=colors;
     for(std::size_t i=0;i<colors_.size();++i)paint_swatch(swatches_[i],colors_[i]);
 }
-AminoColorEditor::AminoColorEditor(QWidget* parent):QWidget(parent){
+AminoColorEditor::AminoColorEditor(QWidget* parent,std::function<void(const AminoResidueColors&)> apply):QWidget(parent){
     auto* layout=new QVBoxLayout(this);
     layout->setContentsMargins(0,0,0,0);
     auto* grid=new QGridLayout;
@@ -89,7 +90,18 @@ AminoColorEditor::AminoColorEditor(QWidget* parent):QWidget(parent){
     add_swatches(this,grid,colors_,swatches_,amino_palette_symbols,"aminoColor.");
     auto* reset=new QPushButton("Restore default amino acid palette",this);
     reset->setObjectName("settingsRestoreAminoColors");
-    layout->addWidget(reset,0,Qt::AlignLeft);
+    auto* buttonRow=new QHBoxLayout;
+    buttonRow->addWidget(reset);
+    auto* applyButton=new QPushButton("Apply palette to current session",this);
+    applyButton->setObjectName("settingsApplyAminoColors");
+    applyButton->setToolTip("Apply these amino acid colors to the open alignment and its translation.");
+    applyButton->setEnabled(bool(apply));
+    buttonRow->addWidget(applyButton);
+    buttonRow->addStretch();
+    layout->addLayout(buttonRow);
+    connect(applyButton,&QPushButton::clicked,this,[this,apply=std::move(apply)]{
+        if (apply) apply(colors_);
+    });
     connect(reset,&QPushButton::clicked,this,[this]{set_colors(default_amino_colors());});
 }
 void AminoColorEditor::set_colors(const AminoResidueColors& colors){

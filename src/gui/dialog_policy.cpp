@@ -20,6 +20,9 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMap>
+#include <QMenu>
+#include <QPainter>
+#include <QStyleOptionMenuItem>
 #include <QPlainTextEdit>
 #include <QProxyStyle>
 #include <QPushButton>
@@ -53,8 +56,90 @@ public:
     return QProxyStyle::styleHint(hint, option, widget, result);
   }
 };
+class MenuStyle final : public QProxyStyle {
+public:
+  MenuStyle() : QProxyStyle("fusion") {}
+  void drawControl(ControlElement element,const QStyleOption* option,QPainter* painter,
+                   const QWidget* widget=nullptr) const override {
+    const auto* menu=qstyleoption_cast<const QStyleOptionMenuItem*>(option);
+    if (element!=CE_MenuItem||!menu||menu->palette.color(QPalette::Window).lightness()>=128) {
+      QProxyStyle::drawControl(element,option,painter,widget);
+      return;
+    }
+    if (menu->menuItemType==QStyleOptionMenuItem::Separator&&menu->text.isEmpty()) {
+      painter->save();
+      painter->setPen(QColor("#68788f"));
+      const auto y=menu->rect.center().y();
+      painter->drawLine(menu->rect.left()+6,y,menu->rect.right()-6,y);
+      painter->restore();
+      return;
+    }
+    auto item=*menu;
+    if (!item.state.testFlag(State_Enabled)) {
+      // Draw disabled items once, with flat muted ink and a disabled icon.
+      const auto ink=QColor("#9daabd");
+      item.state.setFlag(State_Enabled,true);
+      item.state.setFlag(State_Selected,false);
+      for (auto role:{QPalette::Text,QPalette::WindowText,QPalette::ButtonText})
+        item.palette.setColor(role,ink);
+      if (!item.icon.isNull())
+        item.icon=QIcon(item.icon.pixmap(pixelMetric(PM_SmallIconSize,&item,widget),
+                                       QIcon::Disabled,item.checked?QIcon::On:QIcon::Off));
+    }
+    QProxyStyle::drawControl(element,&item,painter,widget);
+  }
+};
+
+constexpr auto sessionThemeProperty="kleiotideSessionTheme";
+
+QWidget* session_owner(QWidget* widget) {
+  for (auto* parent=widget; parent; parent=parent->parentWidget())
+    if (parent->property(sessionThemeProperty).toBool()) return parent;
+  return nullptr;
+}
+
+bool uses_session_palette(QWidget* widget) {
+  const auto type=widget->windowType();
+  return qobject_cast<QDialog*>(widget)||qobject_cast<QMenu*>(widget)||
+         type==Qt::Popup||type==Qt::ToolTip;
+}
+
+void apply_widget_palette(QWidget& widget,const QPalette& palette) {
+  widget.setPalette(palette);
+  if (qobject_cast<QMenu*>(&widget)&&!widget.property("kleiotideMenuStyle").toBool()) {
+    auto* style=new MenuStyle;
+    style->setParent(&widget);
+    widget.setStyle(style);
+    widget.setProperty("kleiotideMenuStyle",true);
+  }
+  for (auto* label:widget.findChildren<QLabel*>()) {
+    auto html=label->text();
+    if (label->textFormat()==Qt::PlainText||!html.contains("<a ",Qt::CaseInsensitive)) continue;
+    const auto old=label->property("kleiotideLinkStyle").toString();
+    if (!old.isEmpty()&&html.startsWith(old)) html.remove(0,old.size());
+    const auto css=QString("<style>a { color: %1; }</style>").arg(palette.color(QPalette::Link).name());
+    if (label->text()==css+html) continue;
+    label->setProperty("kleiotideLinkStyle",css);
+    label->setText(css+html);
+  }
+}
+
+void inherit_session_palette(QWidget& widget) {
+  auto* owner=session_owner(widget.parentWidget());
+  // Qt may create a top-level popup without a widget parent.
+  if (!owner&&!widget.parentWidget()) {
+    owner=session_owner(QApplication::focusWidget());
+    if (!owner) owner=session_owner(QApplication::activeWindow());
+  }
+  if (owner) apply_widget_palette(widget,owner->palette());
+}
+
 class Policy final : public QObject {
   bool eventFilter(QObject *object, QEvent *event) override {
+    if (event->type()==QEvent::Show) {
+      if (auto* widget=qobject_cast<QWidget*>(object);widget&&uses_session_palette(widget))
+        inherit_session_palette(*widget);
+    }
     if (event->type() == QEvent::Show)
       if (auto *dialog = qobject_cast<QDialog *>(object)) {
         // One-time dialog wiring: previews remain read-only until the named
@@ -124,11 +209,12 @@ class Policy final : public QObject {
           QTimer::singleShot(0,dialog,[dialog]{
             auto* screen=dialog->screen();if(!screen||!dialog->layout())return;
             const auto area=screen->availableGeometry().adjusted(24,36,-24,-36);
-            const bool search=dialog->objectName()=="blastDialog"||dialog->objectName()=="localBlastDialog";
-            const bool merge=dialog->objectName()=="mergeDialog";
-            const bool table=!dialog->findChildren<QTableView*>().isEmpty();
-            const bool compact=!table&&!dialog->findChild<QScrollArea*>()&&!qobject_cast<QMessageBox*>(dialog)&&!qobject_cast<QFileDialog*>(dialog);
             const auto name=dialog->objectName();
+            const bool search=name=="blastDialog"||name=="localBlastDialog";
+            const bool merge=name=="mergeDialog";
+            const bool table=!dialog->findChildren<QTableView*>().isEmpty();
+            const bool compact=!table&&name!="kleiotideLicense"&&!dialog->findChild<QScrollArea*>()&&
+                !qobject_cast<QMessageBox*>(dialog)&&!qobject_cast<QFileDialog*>(dialog);
             const bool mafftOptions=name=="mafftSettings"||name=="mafftTemplates"||name=="mafftProgress"||name=="mafftReport";
             if(mafftOptions){
               auto* layout=dialog->layout();
@@ -347,6 +433,14 @@ class Policy final : public QObject {
   }
 };
 } // namespace
+void set_session_palette(QWidget& session,const QPalette& palette) {
+  session.setProperty(sessionThemeProperty,true);
+  session.setPalette(palette);
+  for (auto* widget:QApplication::topLevelWidgets())
+    if (widget->isVisible() && uses_session_palette(widget) && session_owner(widget->parentWidget())==&session)
+      apply_widget_palette(*widget,palette);
+}
+
 void install_dialog_policy() {
   static Policy *policy = nullptr;
   if (!policy && qApp) {

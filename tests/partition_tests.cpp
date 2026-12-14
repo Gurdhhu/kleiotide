@@ -197,6 +197,38 @@ int main() try {
     while (!translation.step(result)) {}
     for (const auto& codon : translation.result().map.codons)
         require(codon.first()>=result.partition_range(2).start,"Translation crossed the partition boundary.");
+    {
+        const auto scheme=parse_partition_scheme("#NEXUS\nBEGIN SETS;\n[comment] charset 'exon 2'=5-.;\n"
+            "CHARSET 'exon 1'=1-2,3-4; END;",7);
+        require(scheme.size()==2&&scheme[0].name=="exon 1"&&scheme[1].width==3,
+                "NEXUS import sorts ranges by their alignment positions and combines adjacent intervals.");
+        for (const auto format:{PartitionFormat::Nexus,PartitionFormat::Raxml,PartitionFormat::RaxmlNg})
+            require(parse_partition_scheme(partition_scheme(scheme,RowKind::Nucleotide,format),7).size()==2,
+                    "Each exported partition format is accepted on import.");
+        reject([&]{parse_partition_scheme("DNA, codon = 1-7\\3",7);});
+        reject([&]{parse_partition_scheme("DNA, scattered = 1-2, 4-7",7);});
+        reject([&]{parse_partition_scheme("DNA, first = 1-4\nDNA, second = 4-7",7);});
+        reject([&]{parse_partition_scheme("DNA, first = 1-2\nDNA, second = 4-7",7);});
+        reject([&]{parse_partition_scheme("DNA, first = 1-8",7);});
+
+        Document imported;
+        const auto evidence=trace("ACGTACG");
+        imported.load({{"specimen","ACGTACG",RowKind::Nucleotide,evidence}});
+        imported.mark_cells(1,{{3,5,0xff558844}});
+        imported.replace_partition_scheme(scheme);
+        require(imported.sequence(1).traceSpans.size()==2&&
+                imported.sequence(1).traceSpans.front().link->original==evidence->original,
+                "Import creates a layout and preserves independent trace spans.");
+        imported.replace_partition_scheme(parse_partition_scheme("DNA, head = 1-2\nDNA, tail = 3-7",7));
+        const auto& row=imported.sequence(1);
+        require(imported.partitions()[1].name=="tail"&&row.symbols.text()=="ACGTACG"&&
+                row.traceSpans.size()==3&&row.traceSpans.back().link->original==evidence->original&&
+                std::all_of(row.cellMarks.begin(),row.cellMarks.end(),[](const auto& mark){return mark.color==0xff558844;}),
+                "Replacing a layout preserves column order, color marks and trace evidence.");
+        imported.undo();
+        require(imported.partitions()[0].name=="exon 1"&&imported.sequence(1).traceSpans.size()==2,
+                "One undo restores the old scheme and its trace spans.");
+    }
     Document joined;
     joined.load({{"one","A~~TG~AC"},{"two","A~~~~CCC"}});
     joined.split_partition(5,"first","second");

@@ -92,7 +92,7 @@ Many thanks to Martin Schnittler, Dmytro Leontyev, Maho Inoue, Kristina Kuprina,
 
 ## Source, citation and licensing
 
-Kleiotide is developed by Oleg Shchepin with AI assistance for the code and parts of documentation. Bugs and feedback are welcome through GitHub Issues.
+Kleiotide is developed by Oleg Shchepin with AI assistance for the code and parts of the documentation. Bugs and feedback are welcome through GitHub Issues.
 
 The source code and issue tracker are on [GitHub](https://github.com/Gurdhhu/kleiotide). See [CONTRIBUTING.md](CONTRIBUTING.md) for bug reports and development contributions. When citing Kleiotide, identify the version used. Machine-readable citation metadata is in [CITATION.cff](CITATION.cff).
 

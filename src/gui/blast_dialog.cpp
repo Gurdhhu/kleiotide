@@ -84,6 +84,7 @@ public:
 };
 class Table final : public QAbstractTableModel {
 public:
+  explicit Table(const QWidget& owner):owner_(owner){}
   BlastTable rows;
   int rowCount(const QModelIndex &p = {}) const override {
     return p.isValid() ? 0 : int(rows.size());
@@ -102,7 +103,8 @@ public:
     if (role == Qt::DisplayRole || role == Qt::ToolTipRole)
       return rows[i.row()][i.column()];
     if (role == Qt::ForegroundRole && i.column() == 4)
-      return QColor("#1466bc");
+      return owner_.palette().color(QPalette::Base).lightness()<128?
+          owner_.palette().color(QPalette::Link):QColor("#1466bc");
     if (role == Qt::UserRole) {
       const int c = i.column();
       if (blast_numeric_column(c))
@@ -116,6 +118,8 @@ public:
     rows = std::move(values);
     endResetModel();
   }
+private:
+  const QWidget& owner_;
 };
 class Dialog final : public QDialog {
 public:
@@ -162,7 +166,7 @@ public:
   Dialog(std::shared_ptr<Document> d, std::vector<SequenceId> ids, bool p,
          QWidget *parent, BlastServices service)
       : QDialog(parent), services(std::move(service)), source(std::move(d)),
-        selected(std::move(ids)), protein(p) {
+        selected(std::move(ids)), protein(p),model(*this) {
     if (services.search.host() != "127.0.0.1" &&
         services.search.host() != "localhost") {
       services.contactMs = std::max(10000, services.contactMs);

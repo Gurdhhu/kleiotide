@@ -10,6 +10,13 @@
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <QUuid>
+#ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 namespace kleiotide {
 QString OpenRequests::directory(const QString& key){return QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)+"/open-requests/"+key;}
 OpenRequests::OpenRequests(QObject* parent):QObject(parent){
@@ -36,6 +43,15 @@ bool OpenRequests::forward(const QString& key,const QStringList& paths){
     QJsonArray array;for(const auto& path:paths)array.append(path);const auto bytes=QJsonDocument(array).toJson(QJsonDocument::Compact);if(bytes.size()>1024*1024)return false;
     const auto name=QString::number(QDateTime::currentMSecsSinceEpoch())+'-'+QUuid::createUuid().toString(QUuid::Id128)+".request";
     QSaveFile file(root+'/'+name);if(!file.open(QIODevice::WriteOnly))return false;file.setPermissions(QFile::ReadOwner|QFile::WriteOwner);
+#ifdef Q_OS_WIN
+    // Explorer launches this process with permission to bring a window forward.
+    // Pass that permission to the specific instance which will open the file.
+    QLockFile running(root+"/instance.lock");
+    qint64 pid=0;
+    QString host,application;
+    if (running.getLockInfo(&pid,&host,&application)&&pid>0&&pid<MAXDWORD)
+        AllowSetForegroundWindow(static_cast<DWORD>(pid));
+#endif
     return file.write(bytes)==bytes.size()&&file.commit();
 }
 QStringList OpenRequests::take_pending(){

@@ -160,6 +160,7 @@ public:
                            const std::vector<SequenceId>* rows=nullptr) const;
     Document partition_document(PartitionId id) const;
     void restore_partitions(std::vector<Partition> partitions);
+    void replace_partition_scheme(std::vector<Partition> parts);
     void split_partition(std::size_t column, std::string left, std::string right);
     void rename_partition(PartitionId id, std::string name);
     void merge_partitions(PartitionId left, PartitionId right, std::string name);

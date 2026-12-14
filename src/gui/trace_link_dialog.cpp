@@ -47,7 +47,10 @@ public:
   if (i.column()==0 && role==Qt::UserRole && row<identifiers.size() && identifiers[row])
    return QVariantList{QVariant::fromValue<qlonglong>(identifiers[row]->start),QVariant::fromValue<qlonglong>(identifiers[row]->length)};
   if (i.column()==0 && role==Qt::ToolTipRole) return QString::fromStdString(source->sequence(ids[row]).name);
-  if(role==Qt::BackgroundRole&&assignments[row]>=0&&row<results.size()&&(i.column()==2||i.column()==3))return QColor(!results[row].link?"#f9d8dc":results[row].quality=="Terrible"?"#fff0bd":"#d8efdf");
+  if(assignments[row]>=0&&row<results.size()&&(i.column()==2||i.column()==3)){
+   if(role==Qt::BackgroundRole) return QColor(!results[row].link?"#f9d8dc":results[row].quality=="Terrible"?"#fff0bd":"#d8efdf");
+   if(role==Qt::ForegroundRole) return QColor("#17212b");
+  }
   if(role==Qt::ToolTipRole){if(i.column()==5)return "Load one AB1 file and assign it to this sequence.";if(i.column()==1&&assignments[row]>=0)return files[assignments[row]].path+"\n"+files[assignments[row]].note;if(i.column()==4)return reasons[row];if(assignments[row]<0)return "Mapping not attempted: assign an AB1 file manually, then Preview.";if(row<results.size())return QString::fromStdString(results[row].reason);}
   if(role==Qt::EditRole&&i.column()==1)return assignments[row];
   if(role!=Qt::DisplayRole)return {};
@@ -92,7 +95,7 @@ public:
 };
 class Delegate final:public QStyledItemDelegate{public:Model* model;Delegate(Model* m,QObject* p):QStyledItemDelegate(p),model(m){}
  void paint(QPainter* painter,const QStyleOptionViewItem& option,const QModelIndex& index)const override{
-  QStyleOptionComboBox combo;combo.rect=option.rect.adjusted(1,2,-1,-2);combo.state=option.state;combo.currentText=index.data().toString();combo.editable=false;auto* style=option.widget?option.widget->style():QApplication::style();style->drawComplexControl(QStyle::CC_ComboBox,&combo,painter);style->drawControl(QStyle::CE_ComboBoxLabel,&combo,painter);
+  QStyleOptionComboBox combo;combo.rect=option.rect.adjusted(1,2,-1,-2);combo.state=option.state;combo.palette=option.palette;combo.currentText=index.data().toString();combo.editable=false;auto* style=option.widget?option.widget->style():QApplication::style();style->drawComplexControl(QStyle::CC_ComboBox,&combo,painter);style->drawControl(QStyle::CE_ComboBoxLabel,&combo,painter);
  }
  QWidget* createEditor(QWidget* parent,const QStyleOptionViewItem&,const QModelIndex&)const override{
   auto* c=new QComboBox(parent);c->setEditable(true);c->setInsertPolicy(QComboBox::NoInsert);c->setToolTip("Choose or search by AB1 filename; hover an item for its full path.");c->addItem("— Unassigned",-1);
@@ -104,7 +107,7 @@ class Delegate final:public QStyledItemDelegate{public:Model* model;Delegate(Mod
  void setModelData(QWidget* w,QAbstractItemModel* m,const QModelIndex& i)const override{auto* c=static_cast<QComboBox*>(w);const int found=c->findText(c->currentText(),Qt::MatchExactly);if(found>=0)m->setData(i,c->itemData(found),Qt::EditRole);}
 };
 class AddDelegate final:public QStyledItemDelegate {public:using QStyledItemDelegate::QStyledItemDelegate;
- void paint(QPainter* painter,const QStyleOptionViewItem& option,const QModelIndex&)const override{QStyleOptionButton button;button.rect=option.rect.adjusted(3,3,-3,-3);button.text="Add AB1…";button.state=QStyle::State_Enabled;QApplication::style()->drawControl(QStyle::CE_PushButton,&button,painter);}
+ void paint(QPainter* painter,const QStyleOptionViewItem& option,const QModelIndex&)const override{QStyleOptionButton button;button.rect=option.rect.adjusted(3,3,-3,-3);button.text="Add AB1…";button.state=QStyle::State_Enabled;button.palette=option.palette;QApplication::style()->drawControl(QStyle::CE_PushButton,&button,painter);}
 };
 class Dialog final:public QDialog{public:
  Model model;QTableView* table;QLabel* status;QPushButton *apply,*preview,*add;std::shared_ptr<std::atomic_bool> cancel;bool running=false,closing=false,applied=false;std::uint64_t revision=0;

@@ -7,7 +7,7 @@ class QWidget;
 class QString;
 
 namespace kleiotide {
-std::shared_ptr<Document> concatenate_dialog(QWidget* parent, FastaImport defaultType);
+std::shared_ptr<Document> concatenate_dialog(QWidget* parent,FastaImport defaultType,const Document& current);
 bool manage_partitions_dialog(QWidget* parent,Document& document,std::optional<std::size_t> selectedColumn);
 void export_partitions_dialog(QWidget* parent,const Document& document);
 std::optional<std::vector<PartitionId>> choose_partition_scope(

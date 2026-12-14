@@ -12,6 +12,25 @@
 #include <QTimer>
 #include <string_view>
 
+#ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
+namespace {
+void present_window(kleiotide::MainWindow& window) {
+    if (window.isMinimized()) window.showNormal();
+    else window.show();
+    window.raise();
+    window.activateWindow();
+#ifdef Q_OS_WIN
+    SetForegroundWindow(reinterpret_cast<HWND>(window.winId()));
+#endif
+}
+}
+
 
 int main(int argc, char** argv) {
 #ifdef Q_OS_WIN
@@ -20,6 +39,9 @@ int main(int argc, char** argv) {
         return kleiotide::run_dependency_helper(app.arguments()[2],app.arguments()[3]);
     }
 #endif
+    // Qt dialogs and menus take the palette of their session window.
+    QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+    QApplication::setAttribute(Qt::AA_DontUseNativeMenuBar);
     QApplication app(argc, argv);
     // Keep widget metrics stable and use a style that honors each session’s palette.
     QApplication::setStyle("Fusion");
@@ -45,18 +67,17 @@ int main(int argc, char** argv) {
         auto* window = new kleiotide::MainWindow;
         window->setAttribute(Qt::WA_DeleteOnClose);
         window->show();
-        window->raise();
-        window->activateWindow();
         return window;
     };
     bool startup = true;
     QPointer<kleiotide::MainWindow> blank;
-    requests.activate = [&] { newWindow(); };
+    requests.activate = [&] { present_window(*newWindow()); };
     requests.opened = [&](const QStringList& paths) {
         auto open = [&](const QStringList& group) {
             auto* window = blank && blank->is_empty_start_window() ? blank.data() : newWindow();
             blank.clear();
             startup = false;
+            present_window(*window);
             window->open_paths(group);
         };
         QStringList reads;
@@ -73,6 +94,7 @@ int main(int argc, char** argv) {
         if (!startup || requests.has_pending()) return;
         startup = false;
         auto* window = newWindow();
+        present_window(*window);
 #ifdef Q_OS_MACOS
         // Finder may send its first document after the initial window appears.
         blank = window;

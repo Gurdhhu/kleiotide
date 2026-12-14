@@ -33,7 +33,8 @@ namespace kleiotide {
 void show_settings(
     QWidget *parent, const AppPreferences &appearance,
     const TranslationSettings &currentCode,
-    const std::function<void(const AppPreferences &)> &applyAppearance) {
+    const std::function<void(const AppPreferences &)> &applyAppearance,
+    const std::function<void(const AminoResidueColors&)> &applyAminoColors) {
   auto &service = AppSettings::instance();
   auto seed = service.values();
   QDialog dialog(parent);
@@ -89,6 +90,7 @@ void show_settings(
     form->addRow(l);
   };
   auto *look = page("Appearance and editing");
+  const auto* appearancePage=tabs.currentWidget();
   auto *dark = check(look, "settingsDarkMode", "Dark mode");
   QFontComboBox family;
   family.setObjectName("settingsFont");
@@ -121,13 +123,12 @@ void show_settings(
   auto *wheelColumns=spin(look,"settingsWheelColumns","Columns per wheel step",1,100);
   wheelRows->setToolTip("Rows scrolled by one vertical mouse wheel step.");
   wheelColumns->setToolTip("Columns scrolled by a horizontal wheel step or Ctrl+wheel.");
+  QWidget appearanceActions;
   QPushButton useLook("Use current session appearance as defaults");
   useLook.setObjectName("settingsUseAppearance");
-  look->addRow(&useLook);
   QPushButton applyLook("Apply to current session");
   applyLook.setObjectName("settingsApplyAppearance");
   applyLook.setEnabled(bool(applyAppearance));
-  look->addRow(&applyLook);
   note(look, "Apply to current session copies this page's appearance and "
              "editing choices to this window immediately. It does not change "
              "global defaults or the session's genetic code. Cancel does not "
@@ -141,7 +142,7 @@ void show_settings(
   auto* aminoHelp=new QLabel("These colors apply to protein alignments and the translation view.",aminoGroup);
   aminoHelp->setWordWrap(true);
   aminoLayout->addWidget(aminoHelp);
-  auto* aminoEditor=new AminoColorEditor(aminoGroup);
+  auto* aminoEditor=new AminoColorEditor(aminoGroup,applyAminoColors);
   aminoLayout->addWidget(aminoEditor);
   palettePage->addRow(aminoGroup);
   auto *memory = page("Memory and performance");
@@ -351,6 +352,16 @@ void show_settings(
   error.setWordWrap(true);
   error.setStyleSheet("color:#A03020");
   layout.addWidget(&error);
+  appearanceActions.setObjectName("settingsAppearanceActions");
+  QHBoxLayout appearanceRow(&appearanceActions);
+  appearanceRow.setContentsMargins(0,0,0,0);
+  appearanceRow.addWidget(&useLook);
+  appearanceRow.addWidget(&applyLook);
+  appearanceRow.addStretch();
+  layout.addWidget(&appearanceActions);
+  QObject::connect(&tabs,&QTabWidget::currentChanged,&appearanceActions,[&]{
+    appearanceActions.setVisible(tabs.currentWidget()==appearancePage);
+  });
   QDialogButtonBox buttons(QDialogButtonBox::Ok | QDialogButtonBox::Apply |
                            QDialogButtonBox::Cancel |
                            QDialogButtonBox::RestoreDefaults);

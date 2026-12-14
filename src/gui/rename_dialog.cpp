@@ -32,7 +32,10 @@ public:
         if(role==Qt::DisplayRole)return index.column()==0?row.before:row.after;
         if(role==Qt::ToolTipRole)return row.duplicate?QString("This name appears more than once in the resulting alignment."):index.column()==0?row.before:row.after;
         if(role==Qt::BackgroundRole&&index.column()==1&&row.duplicate)return QColor(255,244,218);
-        if(role==Qt::ForegroundRole&&row.before==row.after)return QColor(120,120,120);
+        if(role==Qt::ForegroundRole){
+            if(index.column()==1&&row.duplicate)return QColor("#503800");
+            if(row.before==row.after)return QColor(130,130,130);
+        }
         return {};}
 };
 }

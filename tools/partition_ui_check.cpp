@@ -15,6 +15,8 @@
 #include <QDragEnterEvent>
 #include <QDropEvent>
 #include <QElapsedTimer>
+#include <QFileDialog>
+#include <QFileInfo>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -84,6 +86,7 @@ void click(AlignmentView* view,QPoint at) {
 }
 
 int main(int argc,char** argv) {
+    QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
     QApplication app(argc,argv);
     try {
         TestPreferences preferences;
@@ -110,6 +113,8 @@ int main(int argc,char** argv) {
                 auto* list=child<QListWidget>(dialog,"inputAlignments");
                 auto* open=child<QPushButton>(dialog,"openConcatenatedAlignment");
                 auto* grid=child<QTableWidget>(dialog,"sampleOccupancy");
+                auto* includeCurrent=child<QCheckBox>(dialog,"includeCurrentAlignment");
+                check(!includeCurrent->isChecked()&&!includeCurrent->isEnabled(),"Empty sessions are excluded by default");
                 drop_files(list,{its});
                 check(list->count()==1 && !open->isEnabled(),"First drop alone cannot create an alignment");
                 drop_files(list,{lsu});
@@ -201,6 +206,91 @@ int main(int argc,char** argv) {
         });
         child<QAction>(&window,"concatenateAlignments")->trigger();
         if (!failure.isEmpty()) throw std::runtime_error(failure.toStdString());
+
+        QTimer::singleShot(0,result,[&]{
+            auto* dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            try {
+                auto* list=child<QListWidget>(dialog,"inputAlignments");
+                auto* open=child<QPushButton>(dialog,"openConcatenatedAlignment");
+                auto* includeCurrent=child<QCheckBox>(dialog,"includeCurrentAlignment");
+                until([&]{return list->count()==2&&open->isEnabled();});
+                check(includeCurrent->isChecked()&&list->item(0)->text()=="ITS"&&list->item(1)->text()=="LSU",
+                      "Existing session partitions are included by default");
+                const auto extra=directory.filePath("extra.fasta");
+                fasta(extra,">specimen A\nAAAA\n");
+                drop_files(list,{extra});
+                until([&]{return list->count()==3&&open->isEnabled();});
+                includeCurrent->setChecked(false);
+                until([&]{return list->count()==1;});
+                check(list->item(0)->text()=="extra"&&!open->isEnabled(),"Disabling the current alignment keeps external inputs");
+                includeCurrent->setChecked(true);
+                until([&]{return list->count()==3&&open->isEnabled();});
+            } catch (const std::exception& error) { failure=QString::fromUtf8(error.what()); }
+            dialog->reject();
+        });
+        child<QAction>(result,"concatenateAlignments")->trigger();
+        if (!failure.isEmpty()) throw std::runtime_error(failure.toStdString());
+
+        const auto validScheme=directory.filePath("whole.nex");
+        const auto invalidScheme=directory.filePath("gapped.txt");
+        fasta(validScheme,"#NEXUS\nBEGIN SETS; CHARSET whole=1-7; END;\n");
+        fasta(invalidScheme,"DNA, scattered = 1-7\\3\n");
+        const auto beforeImport=document.state_id();
+        QTimer::singleShot(0,result,[&]{
+            auto* dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            try {
+                auto* list=child<QListWidget>(dialog,"managedPartitionList");
+                auto* button=child<QPushButton>(dialog,"importPartitionFile");
+                const auto import=[&](const QString& path){
+                    bool chose=false,warned=false,timedOut=false;
+                    QElapsedTimer deadline;deadline.start();
+                    QTimer driver;
+                    driver.setInterval(4);
+                    QObject::connect(&driver,&QTimer::timeout,dialog,[&]{
+                        auto* active=QApplication::activeModalWidget();
+                        if (deadline.elapsed()>4000) {
+                            timedOut=true;
+                            if (auto* nested=qobject_cast<QDialog*>(active);nested&&nested!=dialog) nested->reject();
+                            return;
+                        }
+                        if (!chose) if (auto* files=qobject_cast<QFileDialog*>(active)) {
+                            chose=true;
+                            const QFileInfo input(path);
+                            files->setDirectory(input.absolutePath());
+                            if (auto* name=files->findChild<QLineEdit*>("fileNameEdit")) name->setText(input.fileName());
+                            QMetaObject::invokeMethod(files,"accept",Qt::QueuedConnection);
+                        }
+                        if (auto* warning=qobject_cast<QMessageBox*>(active)) {
+                            warned=warning->text().contains("non-adjacent");warning->accept();
+                        }
+                    });
+                    driver.start();button->click();driver.stop();
+                    check(chose&&!timedOut,"Partition import should accept the chosen file");
+                    return warned;
+                };
+                check(import(invalidScheme)&&list->count()==2&&document.state_id()==beforeImport,
+                      "Discontinuous import warns without changing the existing scheme");
+                check(!import(validScheme)&&list->count()==1&&list->item(0)->text().startsWith("whole")&&
+                      document.state_id()==beforeImport,"A valid import replaces only the preview");
+                auto* buttons=dialog->findChild<QDialogButtonBox*>();
+                check(buttons&&buttons->button(QDialogButtonBox::Apply)->isEnabled(),"A valid import enables Apply");
+                QString applyError;
+                QTimer guard;
+                QObject::connect(&guard,&QTimer::timeout,dialog,[&]{
+                    if (auto* warning=qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                        applyError=warning->text();warning->reject();
+                    }
+                });
+                guard.start(4);buttons->button(QDialogButtonBox::Apply)->click();guard.stop();
+                if (!applyError.isEmpty()) throw std::runtime_error(applyError.toStdString());
+            } catch (const std::exception& error) { failure=QString::fromUtf8(error.what());dialog->reject(); }
+        });
+        child<QAction>(result,"managePartitions")->trigger();
+        if (!failure.isEmpty()) throw std::runtime_error(failure.toStdString());
+        check(document.partitions().size()==1&&document.partitions()[0].name=="whole"&&
+              document.sequence(1).symbols.text()=="AC-TGCT","Apply replaces an existing scheme without reordering residues");
+        child<QAction>(result,"editUndo")->trigger();
+        check(document.state_id()==beforeImport&&document.partitions().size()==2,"Undo restores the original scheme");
 
         view->set_mode(AlignmentView::Mode::Rewrite);
         const int y=view->ruler_height()+view->row_height()/2;

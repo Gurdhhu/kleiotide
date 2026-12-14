@@ -148,7 +148,7 @@ void AlignmentOverview::paintEvent(QPaintEvent*){
     }
     if (document_ && document_->columns() && !document_->partitions().empty()) {
         std::size_t start=0;
-        p.setPen(QPen(QColor(29,78,108),2));
+        const auto divider=palette().color(QPalette::Base).lightness()<128?QColor("#9ecdf5"):QColor(29,78,108);
         const auto x_at=[&](std::size_t column){
             return area.left()+static_cast<int>(static_cast<double>(column)*area.width()/document_->columns());
         };
@@ -157,7 +157,7 @@ void AlignmentOverview::paintEvent(QPaintEvent*){
         for (const auto& part : document_->partitions()) {
             const auto x=x_at(start);
             if (start) {
-                p.setPen(QPen(QColor(29,78,108),2));
+                p.setPen(QPen(divider,2));
                 p.drawLine(x,area.top()-5,x,area.bottom());
             }
             start+=part.width;

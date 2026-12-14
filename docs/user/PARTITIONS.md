@@ -1,6 +1,6 @@
 # Concatenating and editing partitions
 
-Open **Partitions → Concatenate alignments…** and add two or more files using **Browse** or by dropping them onto the input list. Drag partitions to reorder them. Double-click an input name to edit the partition label. Select nucleotide or protein input. Native Kleiotide sessions preserve typed rows and linked traces. Each partition in an input session appears as a separate row that you can rename or reorder. The preview reports exclusions and shows where short segments will be padded with gaps.
+Open **Partitions → Concatenate alignments…** and add alignments using **Browse** or by dropping files onto the input list. **Include current alignment** starts checked in a nonempty window and adds a snapshot of its alignment, including any existing partitions. Drag partitions to reorder them. Double-click an input name to edit the partition label. Select nucleotide or protein input. Native Kleiotide sessions preserve typed rows and linked traces. Each partition in an input session appears as a separate row that you can rename or reorder. The preview reports exclusions and shows where short segments will be padded with gaps.
 
 | Match samples by | How to use it |
 |---|---|
@@ -15,6 +15,8 @@ Duplicate keys within an input and missing identifier fields stop the preview. F
 **Partition diagnostics** reports the number of samples with data and the percentage of missing cells per partition. Partitions in different numbered groups are disconnected because no chain of shared samples with known data links the groups. The summary shows how many samples have data in every partition. **Copy table** copies the full sample matrix. **Save table** saves it alongside the occupancy counts and diagnostics in XLSX, TSV or CSV.
 
 ## Editing and exporting
+
+Use **Import partition file…** in **Manage partitions** to preview a RAxML, RAxML-NG or NEXUS CHARSET scheme. A scheme must cover every alignment column once, with one continuous block per partition. Kleiotide reports stepped, non-adjacent, overlapping, missing or out-of-range columns before replacing the preview. Click **Apply** to commit the new scheme. Column and residue order are preserved, and a trace that crosses a new boundary is split into linked spans. If a new block spans old partitions with different genetic codes, its code comes from the partition at the start of the block.
 
 Under **Manage partitions…**, split, rename, move, merge adjacent partitions, delete partitions with their columns, or remove the labels while retaining the columns. Double-click a partition to rename it. Select several partitions to move them together. The same coverage preview and diagnostics are available here. Applying a coverage filter removes those samples from the alignment while keeping mask rows. Apply commits the layout and sample changes as one undoable edit. Each partition pads its rows independently. An insertion can grow its current partition and shift the downstream display coordinates. The downstream sequences and evidence travel with their partitions. Select cells within one partition when dragging or editing a fragment. Dragging past its right edge adds open gaps to make room and moves later partitions together. Undo and Redo reveal the edited site.
 

@@ -7,6 +7,7 @@
 #include "core/session.hpp"
 #include <QAction>
 #include <QApplication>
+#include <QAbstractItemView>
 #include <QColorDialog>
 #include <QCheckBox>
 #include <QComboBox>
@@ -15,10 +16,13 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QFileDialog>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QLayout>
+#include <QMenu>
 #include <QMessageBox>
 #include <QLineEdit>
 #include <QPlainTextEdit>
@@ -93,15 +97,88 @@ int main(int argc,char** argv){QApplication::setAttribute(Qt::AA_DontUseNativeDi
     need(dark(fresh)&&view(fresh)->font().pointSize()==14&&view(fresh)->residue_palette()==ResiduePalette::Chromas&&
          view(fresh)->mode()==AlignmentView::Mode::View&&fresh.current_document().translation_settings().code==2,
          "Fresh import uses global appearance, mode and code");
+    const auto darkWidget=[](const QWidget& widget){return widget.palette().color(QPalette::Base).lightness()<128;};
     settings(fresh,[&](QDialog* dialog){
+        need(darkWidget(*dialog),"Settings inherits its dark session palette");
+        auto* options=dialog->findChild<QComboBox*>("settingsPalette");
+        options->showPopup();
+        auto* popup=options->view()->window();
+        const bool darkPopup=popup&&popup->isVisible()&&darkWidget(*popup);
+        options->hidePopup();
+        need(darkPopup,"Settings drop-down inherits the session palette");
+
+        auto* use=dialog->findChild<QPushButton*>("settingsUseAppearance");
+        auto* apply=dialog->findChild<QPushButton*>("settingsApplyAppearance");
+        auto* footer=dialog->findChild<QDialogButtonBox*>();
+        auto* tabs=dialog->findChild<QTabWidget*>();
+        dialog->layout()->activate();
+        const auto useAt=use->mapTo(dialog,QPoint{});
+        const auto applyAt=apply->mapTo(dialog,QPoint{});
+        need(use->isVisible()&&apply->isVisible()&&useAt.y()==applyAt.y()&&useAt.x()<applyAt.x()&&
+             applyAt.y()>tabs->geometry().bottom()&&applyAt.y()<footer->geometry().top(),
+             "Appearance actions share a visible row above the main footer");
+        tabs->setCurrentIndex(1);
+        need(!use->isVisible()&&!apply->isVisible(),"Other Settings tabs hide the appearance actions");
+        tabs->setCurrentIndex(0);
         dialog->findChild<QCheckBox*>("settingsDarkMode")->setChecked(false);
         dialog->findChild<QPushButton*>("settingsApplyAppearance")->click();
-        need(!dark(fresh)&&!dark(*existing)&&service.values().darkMode,
-             "Apply to current session changes one window without saving defaults");
+        need(!dark(fresh)&&!darkWidget(*dialog)&&!dark(*existing)&&service.values().darkMode,
+             "Apply to current session recolors the open Settings and only its owner");
         dialog->reject();
     });
     action(fresh,"darkModeToggle")->trigger();
     need(dark(fresh)&&!dark(*existing)&&service.values().darkMode,"Toolbar theme affects only its own window");
+    for (auto* session:{&fresh,existing.get()}) {
+        const auto expectDark=session==&fresh;
+        QMenu context(view(*session));
+        context.addAction("Copy");
+        context.popup(view(*session)->mapToGlobal(QPoint(10,10)));
+        const bool darkContext=darkWidget(context);
+        context.close();
+        need(darkContext==expectDark,"A context menu inherits the specific session palette");
+        QFileDialog chooser(session);
+        chooser.setOption(QFileDialog::DontUseNativeDialog);
+        chooser.show();
+        const bool darkChooser=darkWidget(chooser);
+        chooser.close();
+        need(darkChooser==expectDark,"File picker inherits the specific session palette");
+    }
+    {
+        QDialog lightDialog(existing.get()),darkDialog(&fresh);
+        lightDialog.show();darkDialog.show();
+        need(darkWidget(darkDialog)&&!darkWidget(lightDialog),"Modeless dialogs follow their owning session");
+        action(fresh,"darkModeToggle")->trigger();
+        need(!darkWidget(darkDialog)&&!darkWidget(lightDialog),"Open modeless dialogs update with their owner");
+        action(fresh,"darkModeToggle")->trigger();
+        need(darkWidget(darkDialog)&&!darkWidget(lightDialog),"Restoring dark mode remains scoped to its session");
+    }
+    bool licenseOpened=false;
+    QTimer::singleShot(0,&fresh,[&]{
+        auto* about=qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+        if (!about) return;
+        for (auto* label:about->findChildren<QLabel*>()) {
+            if (!label->text().contains("href=\"kleiotide:license\"")) continue;
+            if (!label->text().contains(about->palette().color(QPalette::Link).name())) break;
+            QTimer::singleShot(0,about,[&]{
+                auto* license=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!license||license==about) return;
+                QApplication::processEvents();
+                const bool resizable=license->minimumHeight()<license->maximumHeight();
+                auto* text=license->findChild<QPlainTextEdit*>("licenseText");
+                QFile resource(":/kleiotide/LICENSE");
+                licenseOpened=license->objectName()=="kleiotideLicense"&&resizable&&darkWidget(*license)&&text&&text->isReadOnly()&&
+                    resource.open(QIODevice::ReadOnly)&&text->toPlainText()==QString::fromUtf8(resource.readAll())&&
+                    text->toPlainText().contains("END OF TERMS AND CONDITIONS");
+                license->reject();
+            });
+            emit label->linkActivated("kleiotide:license");
+            break;
+        }
+        about->accept();
+    });
+    action(fresh,"aboutKleiotide")->trigger();
+    need(licenseOpened,"About license hyperlink opens the complete bundled text in a themed reader");
+
     Document native;native.load({{"saved","ACGT"}});QFont savedFont=defaults.font;savedFont.setPointSize(9);QJsonObject savedView{{"version",1},{"font",savedFont.toString()},{"residuePalette","okabe-ito"},{"mode",2},
                          {"darkMode",true},{"aminoColors",QJsonObject{{"M","#315873"}}}};
     const auto nativePath=temp.filePath("saved.kleio");{std::ofstream out(std::filesystem::path(nativePath.toStdU16String()),std::ios::binary);write_session(out,native,QJsonDocument(savedView).toJson().toStdString());}fresh.open_path(nativePath);wait([&]{return view(fresh)->isEnabled();});need(dark(fresh)&&view(fresh)->font().pointSize()==9&&view(fresh)->residue_palette()==ResiduePalette::OkabeIto&&
@@ -139,6 +216,21 @@ int main(int argc,char** argv){QApplication::setAttribute(Qt::AA_DontUseNativeDi
         dialog->reject();
     });
     need(service.values()==persisted,"Cancelling Settings discards the draft color");
+    const auto appearanceBefore=view(*existing)->residue_palette();
+    settings(*existing,[&](QDialog* dialog){
+        pickColor(dialog,"M",QColor("#315873"),true,"aminoColor.");
+        dialog->layout()->activate();
+        auto* apply=dialog->findChild<QPushButton*>("settingsApplyAminoColors");
+        auto* reset=dialog->findChild<QPushButton*>("settingsRestoreAminoColors");
+        need(apply&&reset&&apply->isVisible()&&reset->y()==apply->y()&&reset->geometry().right()<apply->x(),
+             "Session palette action sits to the right of Restore");
+        dialog->findChild<QCheckBox*>("settingsDarkMode")->setChecked(true);
+        apply->click();
+        need(view(*existing)->amino_colors()[amino_palette_symbols.find('M')]==QColor("#315873")&&
+             !dark(*existing)&&view(*existing)->residue_palette()==appearanceBefore&&service.values()==persisted,
+             "Applying amino acid colors updates only that part of the current session");
+        dialog->reject();
+    });
     settings(*existing,[&](QDialog* dialog){
         pickColor(dialog,"U",QColor("#416283"),true);
         pickColor(dialog,"R",QColor("#653926"),true);

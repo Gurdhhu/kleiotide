@@ -1,4 +1,5 @@
 #include "gui/appearance_theme.hpp"
+#include "gui/dialog_policy.hpp"
 #include "core/concatenation.hpp"
 #include "gui/menu_shortcuts.hpp"
 #include "gui/file_output.hpp"
@@ -61,6 +62,8 @@
 #include <QDockWidget>
 #include <QMouseEvent>
 #include <QDialogButtonBox>
+#include <QDesktopServices>
+#include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
@@ -124,6 +127,26 @@ QIcon editing_icon(bool redo, const QColor& color){
         icon.addPixmap(pixmap,mode);
     }
     return icon;
+}
+void show_license(QWidget* parent) {
+    QFile file(":/kleiotide/LICENSE");
+    if (!file.open(QIODevice::ReadOnly)) {
+        QMessageBox::warning(parent,"Kleiotide license","The bundled license text could not be opened.");
+        return;
+    }
+    QDialog dialog(parent);
+    dialog.setObjectName("kleiotideLicense");
+    dialog.setWindowTitle("Kleiotide license");
+    dialog.resize(780,600);
+    QVBoxLayout layout(&dialog);
+    auto* text=new QPlainTextEdit(QString::fromUtf8(file.readAll()),&dialog);
+    text->setObjectName("licenseText");
+    text->setReadOnly(true);
+    layout.addWidget(text,1);
+    auto* buttons=new QDialogButtonBox(QDialogButtonBox::Close,&dialog);
+    layout.addWidget(buttons);
+    QObject::connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+    dialog.exec();
 }
 QSettings recent_settings(){
     return QSettings(QSettings::defaultFormat(),QSettings::UserScope,"Kleiotide","Kleiotide");
@@ -429,6 +452,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), document_(std::ma
         show_settings(this,current_appearance(),document_->translation_settings(),[this](const AppPreferences& p){
             if(busy_)return;
             apply_appearance(p);update_state();
+        },[this](const AminoResidueColors& colors){
+            if(!busy_) view_->set_amino_colors(colors);
         });
     });settingsAction->setObjectName("appSettingsAction");
     settingsAction->setIcon(view_icon(7));
@@ -632,8 +657,13 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), document_(std::ma
     unlockAll->setObjectName("unlockAllGaps");
     auto* partitions=menuBar()->addMenu("&Partitions");
     action(partitions,"Concatenate alignments…",{},[this]{
-        if (!busy_) if (auto result=concatenate_dialog(this,fastaImport_))
-            open_partition_result(std::move(result),"Concatenated alignment");
+        if (busy_) return;
+        try {
+            if (auto result=concatenate_dialog(this,fastaImport_,*document_))
+                open_partition_result(std::move(result),"Concatenated alignment");
+        } catch(const std::exception& error) {
+            QMessageBox::warning(this,"Concatenate alignments",QString::fromUtf8(error.what()));
+        }
     })->setObjectName("concatenateAlignments");
     action(partitions,"Manage partitions…",{},[this]{
         if (busy_) return;
@@ -714,7 +744,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), document_(std::ma
         connect(option,&QAction::triggered,this,[this,style]{set_residue_display(style!=ResidueDisplay::Letters&&view_->residue_display()==style?ResidueDisplay::Letters:style);});}
     auto* paletteMenu=view->addMenu("Residue palette");auto* paletteGroup=new QActionGroup(this);
     for(int i=0;i<residue_palette_count;++i){const auto palette=static_cast<ResiduePalette>(i);auto* option=paletteMenu->addAction(palette_label(palette));option->setObjectName("residuePalette."+palette_id(palette));option->setCheckable(true);paletteGroup->addAction(option);option->setChecked(i==0);option->setIcon(view_icon(5,palette));
-        option->setToolTip("Change alignment residue colors and trace-channel colors. High contrast, Okabe–Ito and Paul Tol text is darkened where needed for contrast on white; Kleio and Chromas-style keep their exact base colors.");connect(option,&QAction::triggered,this,[this,palette]{set_residue_palette(palette);});}
+        option->setToolTip("Change alignment and chromatogram residue colors.");connect(option,&QAction::triggered,this,[this,palette]{set_residue_palette(palette);});}
     paletteMenu->addSeparator();
     auto* customPalette=paletteMenu->addAction("Custom…");
     customPalette->setObjectName("residuePalette.custom");customPalette->setCheckable(true);paletteGroup->addAction(customPalette);
@@ -822,9 +852,11 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), document_(std::ma
     auto* about = help->addAction("About Kleiotide");
     about->setObjectName("aboutKleiotide");
     connect(about, &QAction::triggered, this, [this] {
-        QMessageBox box(this);box.setWindowTitle("About Kleiotide");box.setTextFormat(Qt::RichText);
+        QMessageBox box(this);
+        box.setObjectName("aboutKleiotideDialog");
+        box.setWindowTitle("About Kleiotide");box.setTextFormat(Qt::RichText);
         box.setText(QString("<b>Kleiotide %1</b><br>Alignment and chromatogram editor.<br><br>"
-            "Copyright © 2026 Oleg Shchepin.<br>GNU GPL version 3 only; no warranty. See LICENSE.<br>"
+            "Copyright © 2026 Oleg Shchepin.<br>GNU GPL version 3 only; no warranty. <a href=\"kleiotide:license\">See LICENSE</a>.<br>"
             "Logo/icon designer: Elizaveta Shchepina (Storminka / Io Tikhaya).<br><br>"
             "<a href=\"https://github.com/Gurdhhu/kleiotide\">GitHub: Gurdhhu/kleiotide</a><br><br>"
             "<b>Suggested citation</b><br>Shchepin, O. (2026). Kleiotide: sequence alignment and chromatogram editor. "
@@ -832,7 +864,16 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), document_(std::ma
             "Cite the version used; a DOI can be added when an archived release is available.<br><br>"
             "<a href=\"https://ko-fi.com/oshchepin\">Support Kleiotide</a><br><br>"
             "Save .kleio sessions to retain metadata and original trace evidence. Use FASTA export for sequence text.")
-            .arg(QString::fromLatin1(version)));box.setTextInteractionFlags(Qt::TextBrowserInteraction);for(auto* label:box.findChildren<QLabel*>())label->setOpenExternalLinks(true);box.setStandardButtons(QMessageBox::Ok);box.exec();
+            .arg(QString::fromLatin1(version)));
+        box.setTextInteractionFlags(Qt::TextBrowserInteraction);
+        for(auto* label:box.findChildren<QLabel*>()) {
+            label->setOpenExternalLinks(false);
+            connect(label,&QLabel::linkActivated,&box,[&box](const QString& link){
+                if (link=="kleiotide:license") show_license(&box);
+                else QDesktopServices::openUrl(QUrl(link));
+            });
+        }
+        box.setStandardButtons(QMessageBox::Ok);box.exec();
     });
     translation_=new TranslationUI(this);
     view->addSeparator();
@@ -956,7 +997,7 @@ void MainWindow::apply_theme(bool dark) {
     darkMode_=dark;
     auto light=QApplication::palette();
     if (light.color(QPalette::Base).lightness()<128) light=QApplication::style()->standardPalette();
-    setPalette(dark?dark_session_palette(light):light);
+    set_session_palette(*this,dark?dark_session_palette(light):light);
     const auto switchStyle=QString(
         "QFrame { background: %1; border: 1px solid %2; border-radius: 7px; } "
         "QToolButton { color: %3; background: transparent; border: 1px solid transparent; "

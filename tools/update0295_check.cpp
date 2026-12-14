@@ -291,6 +291,21 @@ int main(int argc,char** argv) {
         overviewDock->show();
         app.processEvents();
         require(traceDock->geometry().bottom()<overviewDock->geometry().top(),"Overview below trace");
+        trigger("darkModeToggle");
+        view->select_fragment({{5},99,4});
+        require(canvas->sequence_id()==5,"Long trace is visible for the selection contrast check");
+        const auto traceImage=canvas->viewport()->grab().toImage();
+        const auto traceLetter=device_pixels(traceImage,QRect(qRound(canvas->column_x(101))-5,3,11,11));
+        int coloredInk=0,paleBackground=0;
+        for(int y=traceLetter.top();y<=traceLetter.bottom();++y)
+            for(int x=traceLetter.left();x<=traceLetter.right();++x) {
+                const auto pixel=traceImage.pixelColor(x,y);
+                coloredInk+=pixel.red()>pixel.blue()+35&&pixel.lightness()<175;
+                paleBackground+=pixel.lightness()>215;
+            }
+        require(coloredInk>3&&paleBackground>10,"Selected trace call retains its nucleotide hue over the pale band in dark mode");
+        trigger("darkModeToggle");
+        view->select_fragment({{2},0,1});
         const int previousTrace=traceDock->height(),previousOverview=overviewDock->height();
         drag_grip(*overviewDock,24);
         require(overviewDock->height()>previousOverview&&traceDock->height()==previousTrace,"Overview grip changes only overview height");

@@ -40,6 +40,8 @@ ConcatenationPreview preview_partition_coverage(const Document&,std::size_t mini
                                                 std::vector<SequenceId>* excludedRows=nullptr);
 Document concatenate_alignments(const std::vector<ConcatenationInput>&, const ConcatenationPreview&);
 
+std::vector<Partition> parse_partition_scheme(std::string_view text,std::size_t columns);
+
 enum class PartitionFormat { Raxml, Nexus, RaxmlNg };
 std::string partition_scheme(const std::vector<Partition>&,RowKind,PartitionFormat,
                              std::string_view proteinModel="LG",std::string_view nucleotideModel="GTR");

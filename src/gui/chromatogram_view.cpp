@@ -136,10 +136,15 @@ void TraceCanvas::render_trace_layers() {
     const auto dpr=viewport()->devicePixelRatioF();
     traceLayer_=QPixmap(qCeil(viewport()->width()*dpr),qCeil(viewport()->height()*dpr));traceLayer_.setDevicePixelRatio(dpr);traceLayer_.fill(palette().color(QPalette::Base));
     currentLayer_=QPixmap(qCeil(viewport()->width()*dpr),qCeil(18*dpr));currentLayer_.setDevicePixelRatio(dpr);currentLayer_.fill(Qt::transparent);
+    selectedLayer_=currentLayer_.copy();
     renderDirty_=false;
     QPainter painter(&traceLayer_);painter.setFont(font());
     if(!active_)return;
     painter.setRenderHint(QPainter::Antialiasing);
+    const auto paper=palette().color(QPalette::Base);
+    const auto nucleotideInk=[&](char symbol) {
+        return alignment_residue_paint(symbol,palette_,ResidueDisplay::Letters,customColors_,paper).foreground;
+    };
     const auto& traceData=*row_.trace->original;const bool reverse=row_.trace->reversed;
     const auto count=traceData.channels[0].size();const auto [first,last]=visible_samples();
     const int baseline=viewport()->height()-20,top=50;
@@ -198,16 +203,26 @@ void TraceCanvas::render_trace_layers() {
     const auto finish=static_cast<std::size_t>(std::upper_bound(traceData.peaks.begin(),traceData.peaks.end(),std::max(rawA,rawB))-traceData.peaks.begin());
     for(std::size_t k=start;k<finish;++k){const auto call=reverse?finish-1-(k-start):k;const double px=x(traceData.peaks[call]);
         const char imported=reverse?trace_complement(traceData.calls[call]):traceData.calls[call];
-        painter.setPen(columns[call]?palette().color(QPalette::Text):QColor(160,160,160));
+        painter.setPen(nucleotideInk(imported));
         painter.drawText(QPointF(px-4,30),QString(QChar(imported)));
         if(!columns[call])painter.drawLine(QPointF(px-5,24),QPointF(px+5,24));
         if(!traceData.quality.empty()&&px-5>=previousQuality+4.){const auto quality=QString::number(traceData.quality[call]);previousQuality=px-5+QFontMetrics(font).horizontalAdvance(quality);painter.setPen(Qt::gray);painter.drawText(QPointF(px-5,45),quality);}
     }
     QPainter current(&currentLayer_);current.setFont(font);current.setRenderHint(QPainter::Antialiasing);
+    QPainter selected(&selectedLayer_);selected.setFont(font);selected.setRenderHint(QPainter::Antialiasing);
     for(const auto& label:current_labels()){
         if(draggedOrdinal_&&label.column==currentColumns_[*draggedOrdinal_])continue;
-        const auto px=aligned_?column_x(label.column):sample_x(label.sample);current.setPen(label.edited?QColor(182,88,176):palette().color(QPalette::Text));current.drawText(QPointF(px-4,12),QString(QChar(label.symbol)));
-        if(label.edited)current.drawLine(QPointF(px-4,15),QPointF(px+4,15));
+        const auto px=aligned_?column_x(label.column):sample_x(label.sample);
+        const QString symbol(QChar(label.symbol));
+        const auto ink=nucleotideInk(label.symbol);
+        current.setPen(ink);
+        selected.setPen(selection_letter_ink(ink,paper));
+        current.drawText(QPointF(px-4,12),symbol);
+        selected.drawText(QPointF(px-4,12),symbol);
+        if(label.edited) {
+            current.drawLine(QPointF(px-4,15),QPointF(px+4,15));
+            selected.drawLine(QPointF(px-4,15),QPointF(px+4,15));
+        }
     }
     painter.drawText(5,viewport()->height()-4,QString("%1 · %2 strand").arg(aligned_?"Alignment columns (display warp)":"Original sample coordinates").arg(reverse?"reverse-complement":"forward"));
 }
@@ -216,13 +231,33 @@ void TraceCanvas::paintEvent(QPaintEvent*) {
     if(renderDirty_||traceLayer_.size()!=QSize(qCeil(viewport()->width()*dpr),qCeil(viewport()->height()*dpr))||!qFuzzyCompare(traceLayer_.devicePixelRatioF(),dpr))render_trace_layers();
     QPainter painter(viewport());painter.drawPixmap(0,0,traceLayer_);if(!active_)return;
     painter.setRenderHint(QPainter::Antialiasing);auto labelFont=font();labelFont.setPointSize(9);painter.setFont(labelFont);
-    if(selectionWidth_){const auto a=column_x(selectionStart_),b=column_x(selectionStart_+selectionWidth_-1);painter.fillRect(QRectF(std::min(a,b)-6,0,std::max(12.,std::abs(b-a)+12.),17),blue_?QColor(225,235,251):QColor(250,235,191));}
-    painter.drawPixmap(0,0,currentLayer_);
+    QRectF selection;
+    if(selectionWidth_){
+        const auto first=column_x(selectionStart_);
+        const auto last=column_x(selectionStart_+selectionWidth_-1);
+        selection=QRectF(std::min(first,last)-6,0,std::max(12.,std::abs(last-first)+12.),17);
+    }
+    if (selection.isEmpty()) painter.drawPixmap(0,0,currentLayer_);
+    else {
+        const auto clip=selection.toAlignedRect();
+        painter.save();
+        painter.setClipRegion(QRegion(viewport()->rect()).subtracted(QRegion(clip)));
+        painter.drawPixmap(0,0,currentLayer_);
+        painter.restore();
+        painter.save();
+        painter.setClipRect(clip);
+        painter.fillRect(clip,blue_?QColor(225,235,251):QColor(250,235,191));
+        painter.drawPixmap(0,0,selectedLayer_);
+        painter.restore();
+    }
     if(draggedOrdinal_){
         const auto ordinal=*draggedOrdinal_;
         const double x=draggedSample_?sample_x(*draggedSample_):column_x(currentColumns_[ordinal]);
-        painter.setPen(palette().color(QPalette::Text));
-        painter.drawText(QPointF(x-4,12),QString(QChar(row_.symbols.text()[currentColumns_[ordinal]])));
+        const auto symbol=row_.symbols.text()[currentColumns_[ordinal]];
+        const auto paper=palette().color(QPalette::Base);
+        const auto ink=alignment_residue_paint(symbol,palette_,ResidueDisplay::Letters,customColors_,paper).foreground;
+        painter.setPen(selection.contains(QPointF(x,12))?selection_letter_ink(ink,paper):ink);
+        painter.drawText(QPointF(x-4,12),QString(QChar(symbol)));
     }
     const auto focus=position(column_);
     const double px=draggedSample_?sample_x(*draggedSample_):insertionSample_?sample_x(*insertionSample_):
@@ -422,7 +457,7 @@ ChromatogramPanel::ChromatogramPanel(QWidget* parent):QWidget(parent) {
     auto* spacing=new QComboBox(this);spacing->setObjectName("traceSpacing");spacing->addItems({"Sample spacing","Alignment spacing"});
     spacing->setToolTip("Sample spacing shows original coordinates. Alignment spacing stretches/compresses display intervals to current alignment columns; original evidence stays unchanged.");controls->addWidget(spacing);
     connect(spacing,qOverload<int>(&QComboBox::currentIndexChanged),this,[this](int index){canvas_->set_alignment_spacing(index==1);});
-    legend_=new QLabel(this);legend_->setObjectName("traceLegend");controls->addWidget(legend_);layout->addLayout(controls);
+    layout->addLayout(controls);
     source_=new QLabel(this);source_->setTextFormat(Qt::PlainText);source_->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);source_->setObjectName("traceSource");source_->setTextInteractionFlags(Qt::TextSelectableByMouse);layout->addWidget(source_);
     canvas_=new TraceCanvas(this);layout->addWidget(canvas_,1);
     position_=new QLabel(this);position_->setObjectName("tracePosition");position_->setWordWrap(true);layout->addWidget(position_);
@@ -445,14 +480,7 @@ ChromatogramPanel::ChromatogramPanel(QWidget* parent):QWidget(parent) {
     set_residue_palette(ResiduePalette::Classic);
 }
 void ChromatogramPanel::set_residue_palette(ResiduePalette palette,const CustomResidueColors& colors){
-    canvas_->set_residue_palette(palette,colors);QString legend;
-    const auto background=legend_->palette().color(QPalette::Window);
-    for(char base:std::string("ACGT")){
-        auto color=residue_ink(base,palette,&colors);
-        if (background.lightness()<128) color=on_dark(color,background);
-        legend+=QString("<span style='color:%1'>%2</span>  ").arg(color.name()).arg(QChar(base));
-    }
-    legend_->setText(legend);legend_->setToolTip(palette_label(palette));
+    canvas_->set_residue_palette(palette,colors);
 }
 bool ChromatogramPanel::has_traces()const {return choices_->count()!=0;}
 const Sequence* ChromatogramPanel::current_row() const {
@@ -519,9 +547,9 @@ void ChromatogramPanel::update_row() {
         gain_->setValue(gains_.value(gainKey_,100));
         canvas_->set_gain(gain_->value());
     }
-    source_->setText(QString("%1 · %2 base calls · %3 signal samples/channel · %4 · original signal")
+    source_->setText(QString("%1 · %2 base calls · %3")
         .arg(QFileInfo(QString::fromUtf8(traceData.sourcePath.c_str())).fileName()).arg(static_cast<qulonglong>(traceData.calls.size()))
-        .arg(static_cast<qulonglong>(traceData.channels[0].size())).arg(row->trace->reversed?"reverse complement":"forward"));
+        .arg(row->trace->reversed?"reverse complement":"forward"));
     if (const auto id=document_->partition_at(column_offset()))
         for (const auto& part:document_->partitions()) if (part.id==id)
             source_->setText(QString::fromStdString(part.name)+" · "+source_->text());
