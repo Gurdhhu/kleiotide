@@ -11,6 +11,12 @@ ctest --test-dir build -C Release --output-on-failure
 
 On Windows the script tools/windows/validate.ps1 can configure/build/test with a specified QtRoot. GUI tests use disposable data and loopback HTTP, never NCBI. Optional installed BLAST+ validation sets KLEIOTIDE_TEST_REAL_BLAST=1 before running kleiotide_local_blast_check. Use isolated test preferences and synthetic/public inputs for external-tool tests.
 
+## 0.31.7 focused acceptance
+
+1. Open a chromatogram and check the coordinate and strand text beneath the plot. Resize the window and the trace panel, scroll the trace, and change the nucleotide palette. The footer should keep its theme text color while the base calls and signal lines follow the nucleotide palette.
+2. Repeat in light and dark mode, with forward and reverse-complement traces, and in both Sample spacing and Alignment spacing. Include a trace without original quality scores.
+3. Check that the README credits AI assistance for the code and parts of the documentation.
+
 ## 0.31.6 focused acceptance
 
 1. Open a dark session with partitions. Open Sequence, a context menu and the palette selector. Compare the disabled labels and subsection rules with the light theme. Check hyperlinks in About, BLAST and Settings and the partition dividers in the overview.

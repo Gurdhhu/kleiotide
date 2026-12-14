@@ -224,6 +224,7 @@ void TraceCanvas::render_trace_layers() {
             selected.drawLine(QPointF(px-4,15),QPointF(px+4,15));
         }
     }
+    painter.setPen(palette().color(QPalette::Text));
     painter.drawText(5,viewport()->height()-4,QString("%1 · %2 strand").arg(aligned_?"Alignment columns (display warp)":"Original sample coordinates").arg(reverse?"reverse-complement":"forward"));
 }
 void TraceCanvas::paintEvent(QPaintEvent*) {

@@ -2,9 +2,13 @@
 
 This record summarizes reported native testing; it is distinct from automated fixture results. Tests not expressly reported remain unestablished.
 
+## 0.31.7 RC 1 testing
+
+Native Windows acceptance is pending. See the [focused checklist](TESTING.md#0317-focused-acceptance).
+
 ## 0.31.6 RC 1 testing
 
-Native Windows acceptance is pending. See the [focused checklist](TESTING.md#0316-focused-acceptance).
+The Windows x64 laptop passed all 54 release tests and all seven focused checks covering dark-mode contrast, alignment and chromatogram call colors, the new nucleotide palettes, partition import, concatenation using the current alignment, and foreground activation from Explorer. Follow-up testing found that the chromatogram footer could change color during resizing.
 
 ## 0.31.5 RC 1 testing
 

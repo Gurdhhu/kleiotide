@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.31.7 — testing
+
+- Keep the chromatogram’s coordinate and strand labels monochrome when resizing, scrolling, or switching nucleotide palettes.
+- Update the README’s statement on AI assistance.
+
 ## 0.31.6 — testing
 
 - Make dark menus easier to read with brighter separators and flat disabled text. Brighten dark-mode links and overview partition boundaries.

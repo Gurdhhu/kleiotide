@@ -128,6 +128,43 @@ QRect device_pixels(const QImage& image,const QRect& logical) {
     const int bottom=static_cast<int>(std::floor((logical.y()+logical.height())*scale));
     return QRect(left,top,right-left,bottom-top).intersected(image.rect());
 }
+void check_trace_footer(const Document& document) {
+    TraceCanvas canvas;
+    canvas.show();
+    for (const bool dark : {false,true}) {
+        auto palette=canvas.palette();
+        const auto paper=QColor(dark?"#202020":"#ffffff");
+        palette.setColor(QPalette::Base,paper);
+        palette.setColor(QPalette::Text,QColor(dark?"#eeeeee":"#181818"));
+        canvas.setPalette(palette);
+        for (const auto id : {SequenceId{3},SequenceId{2}}) {
+            canvas.set_sequence(&document.sequence(id));
+            for (const bool aligned : {false,true}) {
+                canvas.set_alignment_spacing(aligned);
+                for (const auto& size : {QSize(640,190),QSize(500,230)}) {
+                    canvas.resize(size);
+                    QApplication::processEvents();
+                    const auto footer=[&](ResiduePalette residues) {
+                        canvas.set_residue_palette(residues);
+                        const auto image=canvas.viewport()->grab().toImage();
+                        const QRect band(0,canvas.viewport()->height()-16,475,16);
+                        return image.copy(device_pixels(image,band));
+                    };
+                    const auto classic=footer(ResiduePalette::Classic);
+                    require(classic==footer(ResiduePalette::SeaView),
+                            "Trace footer ink is independent of the nucleotide palette after resizing");
+                    int inkPixels=0;
+                    for (int y=0;y<classic.height();++y)
+                        for (int x=0;x<classic.width();++x) {
+                            const auto pixel=classic.pixelColor(x,y);
+                            inkPixels+=std::abs(pixel.lightness()-paper.lightness())>50;
+                        }
+                    require(inkPixels>50,"Trace footer remains visible in both themes and spacing modes");
+                }
+            }
+        }
+    }
+}
 void check_manual_cell(const QImage& before,const QImage& after,const QRect& cell, const QColor& expectedInk) {
     const auto interior=device_pixels(after,cell.adjusted(2,2,-2,-2));
     int palePixels=0,glyphPixels=0;
@@ -186,6 +223,7 @@ int main(int argc,char** argv) {
         source.replace(1,4,1,"A");
         source.replace(1,5,0,"A");
         source.transform({2},Document::Transform::ReverseComplement);
+        check_trace_footer(source);
         const auto path=directory.filePath("preview.kleio");
         std::ostringstream bytes;
         write_session(bytes,source);
