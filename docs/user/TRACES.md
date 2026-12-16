@@ -48,6 +48,8 @@ orientation is unambiguous and there is enough concrete evidence. Full-call
 palindromes do not establish orientation. This is an overlap heuristic, not a
 statistical claim that the biological sample identity has been established.
 
+**Peak mapping** shows the quality category, aligned overlap length and percentage identity. The inset counts each row once. **Mappings ready** includes Perfect and Good, **Unassigned** includes rows without a chosen file, and **Review needed** includes Terrible and Failed. Apply includes Terrible mappings. Check them before linking.
+
 The table reports Forward/Reverse/No match and Perfect/Good/Terrible/Failed.
 Perfect means a unique exact full or trimmed-call match or a fully identical mapped query with
 no indels. Good uses at least 90% overlap identity; Terrible is weaker accepted
@@ -89,9 +91,13 @@ drag the new call afterwards. Edited AB1 exports use its selected sample and
 Q0. The original calls and their measured Q remain available in the trace.
 Undo/Redo and format-6 sessions retain the edited positions.
 
+## Navigating multiple peaks
+
+Use **Previous double peak** or **Next double peak** beside the imported-call arrows. Navigation selects a Current call in the active trace and wraps at either end. The gear sets the minimum secondary height relative to the tallest peak (60% initially) and the maximum distance between their tops relative to local spacing (20% initially). Triple and quadruple peaks, edited calls and existing ambiguity symbols are eligible by default. Check **Exclude hand-edited bases** to skip manual changes. **OK** saves both thresholds and this choice for your account across windows and restarts. Double-peak calling has its own settings. Deleted calls and positions without a signal anchor are skipped.
+
 ## Double peak calling
 
-Open **Sequence → Double peak calling** or use the sequence-name context menu.
+When you choose several partitions, check the partition name at the top of each preview. Columns refer to that partition. Open **Sequence → Double peak calling** or use the sequence-name context menu.
 Choose selected sequences or all sequences with chromatograms. The preview
 examines non-gap residues in the **Current** row with an imported, inferred
 or manually placed sample anchor. Positions with only an interpolated

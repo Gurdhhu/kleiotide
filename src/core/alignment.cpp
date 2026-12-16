@@ -207,6 +207,11 @@ void Document::restore_session(std::vector<Record> records,const std::vector<Seq
 }
 void Document::append(std::vector<Record> records){insert_records(std::move(records),rows_.size());}
 void Document::insert_records(std::vector<Record> records,std::size_t position,std::optional<std::vector<SequenceGroup>> catalog){
+    insert_records(std::move(records),position,std::move(catalog),{});
+}
+void Document::insert_records(std::vector<Record> records,std::size_t position,
+                              std::optional<std::vector<SequenceGroup>> catalog,
+                              const std::vector<Partition>& initialPartitions){
     if(position>rows_.size())throw std::out_of_range("Paste position outside alignment.");
     if(records.empty())return;
     if (!partitions_.empty()) {
@@ -221,6 +226,11 @@ void Document::insert_records(std::vector<Record> records,std::size_t position,s
     const auto* incoming=catalog?&std::get<GroupPatch>(command.edits.front()).other:&groups_;
     auto rows=make_rows(std::move(records),incoming);
     for(const auto& r:rows)command.cost+=r.name.size()+r.symbols.size()+sizeof(Sequence)+trace_storage_bytes(r.trace)+protein_storage_bytes(r.protein);
+    if (!initialPartitions.empty()) {
+        if (!rows_.empty() || !partitions_.empty()) throw std::invalid_argument("Paste requires an empty alignment.");
+        for (const auto& part:initialPartitions) command.cost+=sizeof(Partition)+part.name.size();
+        command.edits.emplace_back(PartitionPatch{initialPartitions});
+    }
     command.edits.emplace_back(RowSplice{position,0,rows.size(),{},std::move(rows)});execute(std::move(command));ids.committed=true;
 }
 Document Document::derive(std::vector<Record> records)const {

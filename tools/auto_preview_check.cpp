@@ -120,7 +120,7 @@ int main(int argc, char **argv) {
                                     Qt::EditRole);
           } else if (stage == 2 &&
                      child<QPushButton>(d, "traceLinkApply")->isEnabled()) {
-            need(table->model()->index(1, 3).data().toString() == "Perfect",
+            need(table->model()->index(1, 3).data().toString().startsWith("Perfect (overlap "),
                  "Manual assignment mapped automatically");
             driver.stop();
             child<QPushButton>(d, "traceLinkApply")->click();

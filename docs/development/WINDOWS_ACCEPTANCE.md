@@ -2,9 +2,17 @@
 
 This record summarizes reported native testing; it is distinct from automated fixture results. Tests not expressly reported remain unestablished.
 
+## 0.31.9 RC 1 testing
+
+Native Windows acceptance is pending. See the [focused checklist](TESTING.md#0319-focused-acceptance).
+
+## 0.31.8 RC 1 testing
+
+The Windows x64 laptop passed all 54 release tests and the Windows portions of all nine focused checks. The tester verified trace mapping and navigation, both merge workflows, partitioned clipboard transfers, the full concatenation preview, gap actions, motif reports, BLAST graphics, job management and the installer build. Follow-up requests covered conflict readability, trace evidence and dialog layout. Debian installation and desktop integration were outside this run.
+
 ## 0.31.7 RC 1 testing
 
-Native Windows acceptance is pending. See the [focused checklist](TESTING.md#0317-focused-acceptance).
+The Windows x64 laptop passed all 54 release tests and all three focused checks. The coordinate and strand labels kept their theme color through resizing, scrolling and palette changes on both strands, in both spacing modes and themes, including a trace without original quality scores. The README credit was verified.
 
 ## 0.31.6 RC 1 testing
 

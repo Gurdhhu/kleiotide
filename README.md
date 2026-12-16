@@ -19,13 +19,13 @@
 
 ## Why use Kleiotide?
 
-- **Check and edit Sanger reads against the original signal.** Open AB1 files directly or link them in batches to an existing alignment. Jump between alignment positions and chromatogram peaks, review quality scores and double peaks, and export edited chromatograms. A `.kleio` session stores the original trace evidence alongside your edits, so you can reopen it without the source AB1 files.
+- **Check and edit Sanger reads against the original signal.** Open AB1 files directly or link them in batches to an existing alignment. Jump between alignment positions and chromatogram peaks, review quality scores and step through multiple peaks, and export edited chromatograms. A `.kleio` session stores the original trace evidence alongside your edits, so you can reopen it without the source AB1 files.
 - **Edit alignments directly.** Insert or overwrite bases, move blocks, lock gaps, reverse-complement sequences and undo or redo edits. Use the alignment overview to navigate, and highlight sites or search for sequence motifs.
 - **Concatenate loci into a partitioned alignment.** Match samples by name, an identifier or a mapping table, check coverage, then export the alignment and its partition scheme. [Partition guide](docs/user/PARTITIONS.md)
-- **Align or merge sequences.** Use MAFFT to align a dataset, selected sequences or columns, or align against templates while retaining linked traces, sequence groups and row order. Build a consensus from overlapping reads and review conflicts before merging.
+- **Align or merge sequences.** Use MAFFT to align a dataset, selected sequences or columns, or align against templates while retaining linked traces, sequence groups and row order. Build a consensus from overlapping reads and resolve individual conflicting sites before merging.
 - **Compare and organize specimens.** Group sequences manually or by different criteria, calculate pairwise and group distances, inspect alignment statistics and nucleotide composition, cluster similar sequences, collapse duplicates and exchange group assignments through tables or SPART files.
 - **Inspect translations in place.** View amino acids alongside nucleotide coordinates, choose genetic codes and reading frames, and export translated sequences.
-- **Search reference databases.** Run NCBI nucleotide BLAST over HTTPS, open the same query in the browser, or search local databases with BLAST+. Export analysis tables as XLSX, TSV or CSV.
+- **Search reference databases.** Run NCBI nucleotide BLAST over HTTPS, open the same query in the browser, or search local databases with BLAST+. Inspect aligned segments for each hit, resume pending NCBI searches and reopen saved results. Export analysis tables as XLSX, TSV or CSV.
 
 ## Installation
 

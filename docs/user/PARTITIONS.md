@@ -10,11 +10,15 @@ Open **Partitions → Concatenate alignments…** and add alignments using **Bro
 
 Duplicate keys within an input and missing identifier fields stop the preview. For exact and identifier matching, a sample found in only some files receives gaps in the other partitions. The coverage matrix shows **Data** with a blue bar proportional to known cells in the partition. **Absent** includes unmatched samples and segments with only gaps or unknown symbols. Hover for the count or reason. Expand **Samples by number of partitions with data** to see the number of retained samples at each coverage level. You can exclude samples with known data in fewer than a chosen number of partitions. A minimum of 1 excludes only samples with no known data. The missingness percentage counts all gaps, unknown symbols and absent or padded cells in the retained alignment. An amber warning names any partition with no retained samples sharing known data with another partition.
 
+The preview lists every retained sample. Click a heading to sort by name or by the fraction of known sites in that partition. Type part of a sample name to filter the display regardless of case. Copy, export and concatenation use the full retained set.
+
 **Open concatenated alignment** creates a new window. **Save partition scheme…** in the concatenation dialog saves the preview coordinates. The alignment and overview name each partition. The ruler pins the leftmost visible partition as you scroll. The active partition is highlighted above the ruler and in the overview. Hover over a residue to see its partition and local column.
 
 **Partition diagnostics** reports the number of samples with data and the percentage of missing cells per partition. Partitions in different numbered groups are disconnected because no chain of shared samples with known data links the groups. The summary shows how many samples have data in every partition. **Copy table** copies the full sample matrix. **Save table** saves it alongside the occupancy counts and diagnostics in XLSX, TSV or CSV.
 
 ## Editing and exporting
+
+Copy selected sequence names as FASTA and use **Paste sequences** in an empty session to bring over the partition layout. Undo removes the rows and their new layout together. In a populated session, partition names, widths and order must agree.
 
 Use **Import partition file…** in **Manage partitions** to preview a RAxML, RAxML-NG or NEXUS CHARSET scheme. A scheme must cover every alignment column once, with one continuous block per partition. Kleiotide reports stepped, non-adjacent, overlapping, missing or out-of-range columns before replacing the preview. Click **Apply** to commit the new scheme. Column and residue order are preserved, and a trace that crosses a new boundary is split into linked spans. If a new block spans old partitions with different genetic codes, its code comes from the partition at the start of the block.
 

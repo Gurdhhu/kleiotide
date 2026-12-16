@@ -1,4 +1,5 @@
 #include "gui/blast_dialog.hpp"
+#include "gui/blast_widgets.hpp"
 #include "core/version.hpp"
 #include <QClipboard>
 #include "gui/search_status.hpp"
@@ -48,6 +49,7 @@
 #include <QStandardPaths>
 #include <QTabWidget>
 #include <QTableView>
+#include <QTableWidget>
 #include <QTemporaryDir>
 #include <QTimeZone>
 #include <QTimer>
@@ -86,41 +88,61 @@ class Table final : public QAbstractTableModel {
 public:
   explicit Table(const QWidget& owner):owner_(owner){}
   BlastTable rows;
+  std::vector<BlastGraphic> graphics;
+  static constexpr int graphicColumn=7;
   int rowCount(const QModelIndex &p = {}) const override {
     return p.isValid() ? 0 : int(rows.size());
   }
   int columnCount(const QModelIndex &p = {}) const override {
-    return p.isValid() ? 0 : blast_columns().size();
+    return p.isValid() ? 0 : int(blast_columns().size())+1;
   }
   QVariant headerData(int s, Qt::Orientation o, int role) const override {
     if (o == Qt::Horizontal && role == Qt::DisplayRole)
-      return blast_columns().value(s);
+      return s==graphicColumn?QString("Graphic summary"):blast_columns().value(s-(s>graphicColumn));
     return {};
   }
   QVariant data(const QModelIndex &i, int role) const override {
     if (!i.isValid())
       return {};
+    if(i.column()==graphicColumn) {
+      const auto& graphic=graphics[i.row()];
+      if(role==BlastGraphicDelegate::role)return QVariant::fromValue(graphic);
+      if(role==Qt::ToolTipRole)return BlastGraphicDelegate::description(graphic);
+      if(role!=Qt::UserRole)return {};
+    }
+    const int c=i.column()-(i.column()>graphicColumn);
     if (role == Qt::DisplayRole || role == Qt::ToolTipRole)
-      return rows[i.row()][i.column()];
+      return rows[i.row()][c];
     if (role == Qt::ForegroundRole && i.column() == 4)
       return owner_.palette().color(QPalette::Base).lightness()<128?
           owner_.palette().color(QPalette::Link):QColor("#1466bc");
     if (role == Qt::UserRole) {
-      const int c = i.column();
+
       if (blast_numeric_column(c))
         return rows[i.row()][c].toDouble();
       return rows[i.row()][c];
     }
     return {};
   }
-  void replace(BlastTable values) {
+  void replace(BlastTable values, std::vector<BlastGraphic> spans = {}) {
     beginResetModel();
+    graphics=std::move(spans);
     rows = std::move(values);
     endResetModel();
   }
 private:
   const QWidget& owner_;
 };
+class HistoryItem final : public QTableWidgetItem {
+public:
+  using QTableWidgetItem::QTableWidgetItem;
+  bool operator<(const QTableWidgetItem& other) const override {
+    if(column()==4)return data(Qt::UserRole).toLongLong()<other.data(Qt::UserRole).toLongLong();
+    if(column()==0)return data(Qt::UserRole+2).toDateTime()<other.data(Qt::UserRole+2).toDateTime();
+    return QTableWidgetItem::operator<(other);
+  }
+};
+
 class Dialog final : public QDialog {
 public:
   BlastServices services;
@@ -134,7 +156,15 @@ public:
   QJsonArray completed;
   QJsonObject metadataCache;
   std::size_t batch = 0, resultBytes = 0;
-  QString rid, jobPath, searchTime;
+  QString rid, jobPath, searchTime, finishedAt;
+  QStringList pendingJobs;
+  bool confirming=false;
+  QTableWidget* history;
+  QPlainTextEdit* jobDetails;
+  QPushButton *stop,*retrieve,*clearHistory,*deleteJob,*openJob;
+  inline static QHash<QString,Dialog*> activeJobs;
+  inline static quint64 historyRevision=0;
+  quint64 displayedRevision=0;
   QStringList accessions;
   bool running = false, metadata = false;
   int generation = 0, processGeneration = 0;
@@ -258,7 +288,9 @@ public:
     expect = real("blastExpect", "E-value threshold", 1e-100, 1e6, .05, 100);
     identity = real("blastIdentity", "Minimum identity (%)", 0, 100, 0, 2);
     coverage = real("blastCoverage", "Minimum query cover (%)", 0, 100, 0, 2);
-    form = section("Scoring");
+    form = section("Scoring and masking");
+    auto* advanced=advanced_blast(form->parentWidget());
+    controlLayout->insertWidget(controlLayout->count()-1,advanced);
     word = spin("blastWord", "Word size", 2, 256, p ? 3 : 28);
     reward = spin("blastReward", "Match reward", 1, 5, 1);
     penalty = spin("blastPenalty", "Mismatch penalty", -10, -1, -2);
@@ -272,7 +304,7 @@ public:
     composition = spin("blastComposition", "Composition statistics", 0, 3, 2);
     form->setRowVisible(matrix, p);
     form->setRowVisible(composition, p);
-    form = section("Filtering and monitoring");
+
     mask = new QCheckBox(p ? "Low-complexity filtering (SEG)"
                            : "Low-complexity filtering (DUST)");
     soft = new QCheckBox("Mask during seed lookup only");
@@ -281,6 +313,7 @@ public:
     form->addRow(mask);
     form->addRow(soft);
     form->addRow(shortQuery);
+    form = section("Monitoring");
     waitMinutes = spin("blastWaitMinutes",
                        "Maximum monitoring time per batch (min)", 1, 1440, 120);
     connect(task, &QComboBox::currentTextChanged, this,
@@ -365,6 +398,11 @@ public:
     table->sortByColumn(-1, Qt::AscendingOrder);
     table->setEditTriggers(QAbstractItemView::NoEditTriggers);
     table->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
+    table->setItemDelegateForColumn(Table::graphicColumn,new BlastGraphicDelegate(table));
+    table->setColumnWidth(4,148);
+    table->setColumnWidth(6,145);
+    table->setColumnWidth(Table::graphicColumn,175);
+    table->setColumnWidth(8,130);
     resultsLayout->addWidget(table, 1);
     connect(
         table, &QTableView::clicked, this, [this](const QModelIndex &index) {
@@ -392,9 +430,7 @@ public:
         "contact occurs until submission confirmation.");
     resultsLayout->addWidget(details);
     auto *buttons = new QDialogButtonBox;
-    auto *resumeRow = new QHBoxLayout;
-    outer->addLayout(resumeRow);
-    resumeRow->addStretch();
+    add_history_tab();
     auto *actions = new QHBoxLayout;
     outer->addLayout(actions);
     auto *openWeb = new QPushButton("Open NCBI BLAST and copy query");
@@ -415,9 +451,6 @@ public:
     });
     start = new QPushButton("Search NCBI");
     start->setObjectName("blastStart");
-    resume = new QPushButton("Resume job…");
-    resumeRow->addWidget(resume);
-    resume->setObjectName("blastResume");
     saveJob =
         buttons->addButton("Save job copy…", QDialogButtonBox::ActionRole);
     fetch = buttons->addButton("Fetch GenBank metadata",
@@ -454,7 +487,6 @@ public:
              std::min(620, std::max(360, size.height() - 64)));
     }
     connect(start, &QPushButton::clicked, this, [this] { begin(); });
-    connect(resume, &QPushButton::clicked, this, [this] { load_job(); });
     connect(cancel, &QPushButton::clicked, this, &Dialog::reject);
     connect(saveTable, &QPushButton::clicked, this, [this] { export_table(); });
     connect(fetch, &QPushButton::clicked, this, [this] { begin_metadata(); });
@@ -471,8 +503,6 @@ public:
     });
     start->setToolTip("Validate options, then review and confirm the queries "
                       "before sending anything to NCBI.");
-    resume->setToolTip("Open a saved job. Continue monitoring the saved NCBI "
-                       "request without submitting it again.");
     saveJob->setToolTip("Save query data, options, completed hits and any "
                         "current RID so this search can be resumed. This file "
                         "contains sequences and original names.");
@@ -526,6 +556,8 @@ public:
     });
     heartbeat.setInterval(1000);
     connect(&heartbeat, &QTimer::timeout, this, [this] {
+      if(displayedRevision!=historyRevision)refresh_history();
+      else tick_history();
       if (!running)
         return;
       const auto now = QDateTime::currentMSecsSinceEpoch();
@@ -551,6 +583,10 @@ public:
     connect(&timer, &QTimer::timeout, this, [this] { next(); });
   }
   ~Dialog() override {
+    if(activeJobs.value(jobPath)==this){
+      activeJobs.remove(jobPath);
+      ++historyRevision;
+    }
     running = false;
     ++generation;
     timer.stop();
@@ -599,12 +635,17 @@ public:
     saveJob->setEnabled(!queries.empty());
     controls->setEnabled(!on);
     start->setEnabled(!on);
-    resume->setEnabled(!on);
+    if(on)activeJobs.insert(jobPath,this);
+    else if(activeJobs.value(jobPath)==this)activeJobs.remove(jobPath);
+    ++historyRevision;
+    history_controls();
+    if(!on)QTimer::singleShot(0,this,[this]{refresh_history();resume_next();});
     fetch->setEnabled(!on && !hits.empty());
     saveTable->setEnabled(!on && !queries.empty());
-    cancel->setText(on ? "Cancel job" : "Close");
+    cancel->setText(on ? "Stop monitoring" : "Close");
   }
   void reject() override {
+    pendingJobs.clear();
     if (running) {
       ++generation;
       timer.stop();
@@ -617,14 +658,12 @@ public:
         process.kill();
         process.waitForFinished(1000);
       }
-      record(
-          "Cancelled by user; submitted remote queries cannot be retracted.");
+      record("Monitoring stopped. Submitted remote queries cannot be retracted.");
       persist();
       set_running(false);
-      search_status(badge,"Cancelled — completed results retained","#eeeeee");
+      search_status(badge,"Cancelled monitoring — completed results retained","#eeeeee");
       status->setText(
-          "Cancelled. Submitted queries cannot be retracted. Resume from " +
-          jobPath);
+          "Monitoring stopped. To continue, select this job under Recent BLAST searches.");
       return;
     }
     QDialog::reject();
@@ -651,7 +690,9 @@ public:
   }
   void refresh() {
     try {
-      model.replace(blast_table(queries, hits, options));
+      std::vector<BlastGraphic> graphics;
+      auto rows=blast_table(queries,hits,options,&graphics);
+      model.replace(std::move(rows),std::move(graphics));
     } catch (const std::exception &e) {
       status->setText(e.what());
     }
@@ -674,6 +715,9 @@ public:
             {"version", 1},
             {"options", options.json()},
             {"searchStarted",searchTime},
+            {"finishedAt",finishedAt},
+            {"batchCount",int(batches.size())},
+            {"lastServer",lastServer},
             {"queries", qs},
             {"batch", int(batch)},
             {"rid", rid},
@@ -769,6 +813,7 @@ public:
              "; backend " +
              (options.toolkit() ? options.launcher : QString("HTTPS")));
       hits.clear();
+      finishedAt.clear();
       searchTime=QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
       completed = {};
       metadataCache = {};
@@ -777,11 +822,9 @@ public:
       rid.clear();
       metadata = false;
       model.replace({});
-      const auto root = services.jobDirectory.isEmpty()
-                            ? QStandardPaths::writableLocation(
-                                  QStandardPaths::AppLocalDataLocation) +
-                                  "/blast-jobs"
-                            : services.jobDirectory;
+      lastServer.clear();
+      jobPath.clear();
+      const auto root = job_root();
       if (!QDir().mkpath(root))
         throw std::runtime_error("Cannot create job storage");
       jobPath =
@@ -1027,6 +1070,7 @@ public:
                        QString(" (poll %1)").arg(polls);
           record(lastServer);
           if (state == "WAITING") {
+            persist();
             schedule(services.pollMs);
             return;
           }
@@ -1069,7 +1113,9 @@ public:
       monitorStarted = 0;
       polls = 0;
       readyRetries = 0;
-      lastServer.clear();
+      if(batch==batches.size())finishedAt=QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
+      lastServer="Results received";
+      ++historyRevision;
       rid.clear();
       openRid->setEnabled(false);
       if (!persist()) {
@@ -1089,6 +1135,13 @@ public:
       fail(e.what());
     }
   }
+  static void apply_cached_metadata(BlastHit& hit,const QJsonObject& cached) {
+    hit.species=cached["species"].toString();
+    hit.identifier=cached["identifier"].toString();
+    hit.taxonomy=cached["taxonomy"].toString();
+    hit.authors=cached["authors"].toString();
+    hit.date=cached["date"].toString();
+  }
   void begin_metadata() {
     if (running || hits.empty())
       return;
@@ -1097,11 +1150,7 @@ public:
     for (auto &h : hits) {
       if (metadataCache.contains(h.accession)) {
         const auto cached = metadataCache[h.accession].toObject();
-        h.species = cached["species"].toString();
-        h.identifier = cached["identifier"].toString();
-        h.taxonomy = cached["taxonomy"].toString();
-        h.authors = cached["authors"].toString();
-        h.date = cached["date"].toString();
+        apply_cached_metadata(h,cached);
       } else if (seen.insert(h.accession).second)
         accessions.append(h.accession);
     }
@@ -1164,20 +1213,261 @@ public:
               }
             });
   }
-  void load_job() {
-    const auto path = QFileDialog::getOpenFileName(
-        this, "Resume Kleiotide BLAST job", services.jobDirectory.isEmpty()?QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)+"/blast-jobs":services.jobDirectory, "JSON (*.json)");
+  QString job_root() const {
+    return services.jobDirectory.isEmpty()
+      ? QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)+"/blast-jobs"
+      : services.jobDirectory;
+  }
+  static bool managed_job(const QFileInfo& file) {
+    // User-exported copies, unrelated JSON and symlinks are outside history.
+    static const QRegularExpression name("^[0-9a-f]{32}\\.json$");
+    return file.isFile() && !file.isSymLink() && name.match(file.fileName()).hasMatch();
+  }
+  static QJsonObject read_job(const QString& path) {
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly) || file.size()>128*1024*1024)
+      throw std::runtime_error("Cannot read job or job too large");
+    const auto j=QJsonDocument::fromJson(file.readAll()).object();
+    if(j["format"]!="Kleiotide BLAST job" || j["version"].toInt()!=1)
+      throw std::runtime_error("Invalid BLAST job");
+    return j;
+  }
+  void add_history_tab() {
+    auto* page=new QWidget;
+    auto* layout=new QVBoxLayout(page);
+    auto* note=new QLabel("Select unfinished jobs to resume in order, or one completed search to open its saved results.");
+    note->setWordWrap(true);
+    layout->addWidget(note);
+    history=new QTableWidget(0,8);
+    history->setObjectName("blastHistory");
+    history->setHorizontalHeaderLabels({"Started (local time)","Query","State","Database","Elapsed",
+                                         "Last server status","Next check","RID"});
+    history->setSelectionBehavior(QAbstractItemView::SelectRows);
+    history->setSelectionMode(QAbstractItemView::ExtendedSelection);
+    history->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    history->setWordWrap(false);
+    history->setAlternatingRowColors(true);
+    history->verticalHeader()->hide();
+    history->horizontalHeader()->setSortIndicator(0,Qt::DescendingOrder);
+    history->setColumnWidth(0,170);
+    history->setColumnWidth(1,190);
+    history->setColumnWidth(5,230);
+    history->setColumnWidth(6,170);
+    layout->addWidget(history,1);
+    jobDetails=new QPlainTextEdit;
+    jobDetails->setObjectName("blastJobDetails");
+    jobDetails->setReadOnly(true);
+    jobDetails->setMaximumHeight(145);
+    jobDetails->setPlaceholderText("Select a job to inspect the query and monitoring details.");
+    layout->addWidget(jobDetails);
+    auto* actions=new QGridLayout;
+    layout->addLayout(actions);
+    resume=new QPushButton("Resume job…");
+    resume->setObjectName("blastResume");
+    resume->setToolTip("Monitor the saved request IDs in order. Each job asks for confirmation before contacting NCBI.");
+    stop=new QPushButton("Stop monitoring");
+    stop->setObjectName("blastStopMonitoring");
+    stop->setToolTip("Stop checking this search and clear its resume queue. NCBI may still finish the request.");
+    retrieve=new QPushButton("Retrieve results");
+    retrieve->setObjectName("blastRetrieve");
+    retrieve->setToolTip("Open the stored hits and metadata without sending another request.");
+    clearHistory=new QPushButton("Clear BLAST history");
+    clearHistory->setObjectName("blastClearHistory");
+    deleteJob=new QPushButton("Delete selected job");
+    deleteJob->setObjectName("blastDeleteJob");
+    deleteJob->setToolTip("Remove the selected local job files. Stop monitoring active jobs first.");
+    openJob=new QPushButton("Open job from file…");
+    openJob->setObjectName("blastOpenJob");
+    actions->addWidget(resume,0,0);
+    actions->addWidget(stop,0,1);
+    actions->addWidget(retrieve,0,2);
+    actions->addWidget(openJob,1,0);
+    actions->addWidget(deleteJob,1,1);
+    actions->addWidget(clearHistory,1,2);
+    tabs->addTab(page,"Recent BLAST searches");
+    connect(tabs,&QTabWidget::currentChanged,this,[this](int tab){if(tab==2)refresh_history();});
+    connect(history,&QTableWidget::itemSelectionChanged,this,[this]{
+      history_controls();
+      show_job_details();
+    });
+    connect(openJob,&QPushButton::clicked,this,[this]{
+      load_job(QFileDialog::getOpenFileName(this,"Resume Kleiotide BLAST job",job_root(),"JSON (*.json)"));
+    });
+    connect(resume,&QPushButton::clicked,this,[this]{
+      for(int row=0;row<history->rowCount();++row)
+        if(history->item(row,0)->isSelected())pendingJobs.append(history->item(row,0)->data(Qt::UserRole).toString());
+      resume_next();
+    });
+    connect(retrieve,&QPushButton::clicked,this,[this]{
+      const auto selectedRows=history->selectionModel()->selectedRows();
+      if(selectedRows.size()==1)load_job(selectedRows.front().data(Qt::UserRole).toString(),true);
+    });
+    connect(stop,&QPushButton::clicked,this,[this]{
+      const auto rows=history->selectionModel()->selectedRows();
+      auto* owner=rows.isEmpty()?this:activeJobs.value(rows.front().data(Qt::UserRole).toString());
+      if(owner && owner->running)owner->reject();
+      refresh_history();
+    });
+    connect(deleteJob,&QPushButton::clicked,this,[this]{remove_jobs(true);});
+    connect(clearHistory,&QPushButton::clicked,this,[this]{remove_jobs(false);});
+  }
+  void remove_jobs(bool selectedOnly) {
+    // Capture identities before confirmation. A timer or another session can
+    // refresh and reorder the table while the question is open.
+    QStringList paths;
+    for(int row=0;row<history->rowCount();++row) {
+      auto* key=history->item(row,0);
+      if(!selectedOnly || key->isSelected())paths.append(key->data(Qt::UserRole).toString());
+    }
+    if(paths.isEmpty())return;
+    const auto title=selectedOnly?"Delete selected job?":"Clear BLAST history?";
+    const auto question=selectedOnly
+        ? QString("Delete %1 selected BLAST job(s) from this computer, including their queries, results and request IDs?").arg(paths.size())
+        : QString("Delete all automatically saved BLAST jobs on this computer for your account, including queries, results and pending request IDs?");
+    if(QMessageBox::question(this,title,question+" This cannot be undone. Copies saved separately are kept.",
+         QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)!=QMessageBox::Yes)return;
+    int failed=0;
+    for(const auto& path:paths) {
+      if(!managed_job(QFileInfo(path)) || activeJobs.contains(path)){++failed;continue;}
+      try {
+        read_job(path);
+        if(!QFile::remove(path))++failed;
+        else {
+          pendingJobs.removeAll(path);
+          if(jobPath==path)jobPath.clear();
+        }
+      } catch(const std::exception&){++failed;}
+    }
+    ++historyRevision;
+    refresh_history();
+    if(failed)QMessageBox::warning(this,"BLAST history",QString("%1 job files could not be removed.").arg(failed));
+  }
+  void resume_next() {
+    if(running || confirming)return;
+    while(!pendingJobs.isEmpty() && !running){
+      confirming=true;
+      load_job(pendingJobs.takeFirst());
+      confirming=false;
+    }
+  }
+  void history_controls() {
+    const auto rows=history->selectionModel()->selectedRows();
+    bool canResume=!rows.isEmpty() && !running;
+    for(const auto& item:rows)
+      if(item.data(Qt::UserRole+1).toBool() || activeJobs.contains(item.data(Qt::UserRole).toString()))canResume=false;
+    resume->setEnabled(canResume);
+    retrieve->setEnabled(!running && rows.size()==1 && rows.first().data(Qt::UserRole+1).toBool());
+    openJob->setEnabled(!running);
+    stop->setEnabled(rows.isEmpty()?running:rows.size()==1 && activeJobs.contains(rows.first().data(Qt::UserRole).toString()));
+    deleteJob->setEnabled(!rows.isEmpty() && std::none_of(rows.begin(),rows.end(),[](const auto& item){
+      return activeJobs.contains(item.data(Qt::UserRole).toString());
+    }));
+    clearHistory->setEnabled(!running && activeJobs.isEmpty() && history->rowCount()>0);
+  }
+  static QString clock_text(const QDateTime& instant) {
+    return instant.isValid()?instant.toLocalTime().toString("yyyy-MM-dd HH:mm:ss"):QString("—");
+  }
+  void refresh_history() {
+    if(tabs->currentIndex()!=2)return;
+    displayedRevision=historyRevision;
+    QSignalBlocker block(history);
+    QSet<QString> selectedPaths;
+    for(const auto& item:history->selectionModel()->selectedRows())selectedPaths.insert(item.data(Qt::UserRole).toString());
+    history->setSortingEnabled(false);
+    history->setRowCount(0);
+    for(const auto& file:QDir(job_root()).entryInfoList({"*.json"},QDir::Files|QDir::NoSymLinks)){
+      if(!managed_job(file))continue;
+      try {
+        const auto path=file.absoluteFilePath();
+        const auto j=read_job(path);
+        const auto opts=j["options"].toObject();
+        if(opts["local"].toBool() || opts["protein"].toBool()!=protein)continue;
+        const auto saved=j["queries"].toArray();
+        if(saved.isEmpty())continue;
+        int count=j["batchCount"].toInt();
+        if(!count){
+          std::vector<BlastQuery> legacy;
+          for(const auto& entry:saved)legacy.push_back({{},entry.toObject()["sequence"].toString(),{},{}});
+          count=int(blast_batches(legacy).size());
+        }
+        const bool finished=j["batch"].toInt(-1)==count;
+        const auto* owner=activeJobs.value(path);
+        auto started=QDateTime::fromString(j["searchStarted"].toString(),Qt::ISODate);
+        if(!started.isValid())started=file.birthTime();
+        auto name=saved.first().toObject()["names"].toArray().at(0).toString();
+        if(saved.size()>1)name+=QString(" (+%1)").arg(saved.size()-1);
+        const auto state=owner?"Monitoring":finished?"Completed":j["rid"].toString().isEmpty()?"Unfinished":"Paused";
+        const QStringList values{clock_text(started),name,state,opts["database"].toString(),{},
+            j["lastServer"].toString("—"),{},j["rid"].toString()};
+        const int row=history->rowCount();
+        history->insertRow(row);
+        for(int col=0;col<values.size();++col){
+          auto* cell=new HistoryItem(values[col]);
+          cell->setToolTip(values[col]);
+          history->setItem(row,col,cell);
+        }
+        auto* key=history->item(row,0);
+        key->setData(Qt::UserRole,path);
+        key->setData(Qt::UserRole+1,finished);
+        key->setData(Qt::UserRole+2,started);
+        key->setData(Qt::UserRole+3,j["finishedAt"].toString().isEmpty()?file.lastModified():
+            QDateTime::fromString(j["finishedAt"].toString(),Qt::ISODate));
+      }catch(const std::exception&){continue;}
+    }
+    for(int row=0;row<history->rowCount();++row)
+      if(selectedPaths.contains(history->item(row,0)->data(Qt::UserRole).toString()))
+        history->selectionModel()->select(history->model()->index(row,0),QItemSelectionModel::Select|QItemSelectionModel::Rows);
+    tick_history();
+    show_job_details();
+  }
+  void tick_history() {
+    if(tabs->currentIndex()!=2)return;
+    // Keep cells from moving between rows during updates to the sort column.
+    QSignalBlocker block(history);
+    const int column=history->horizontalHeader()->sortIndicatorSection();
+    if(column>=4)history->setSortingEnabled(false);
+    for(int row=0;row<history->rowCount();++row){
+      const auto* key=history->item(row,0);
+      const auto* owner=activeJobs.value(key->data(Qt::UserRole).toString());
+      const bool done=key->data(Qt::UserRole+1).toBool();
+      const auto end=done?key->data(Qt::UserRole+3).toDateTime():QDateTime::currentDateTimeUtc();
+      const auto elapsed=std::max<qint64>(0,key->data(Qt::UserRole+2).toDateTime().secsTo(end));
+      history->item(row,4)->setData(Qt::UserRole,elapsed);
+      history->item(row,4)->setText(QString("%1h %2m %3s").arg(elapsed/3600).arg(elapsed/60%60).arg(elapsed%60));
+      if(owner) {
+        history->item(row,5)->setText(owner->lastServer);
+        history->item(row,5)->setToolTip(owner->lastServer);
+        history->item(row,7)->setText(owner->rid);
+      }
+      history->item(row,6)->setText(owner?(owner->waitUntil?clock_text(QDateTime::fromMSecsSinceEpoch(owner->waitUntil)):"Checking…"):"Not scheduled");
+    }
+    if(!history->isSortingEnabled())history->setSortingEnabled(true);
+    history_controls();
+  }
+  void show_job_details() {
+    const auto rows=history->selectionModel()->selectedRows();
+    jobDetails->clear();
+    if(rows.isEmpty())return;
+    if(rows.size()>1){jobDetails->setPlainText(QString("%1 jobs selected").arg(rows.size()));return;}
+    try {
+      const auto j=read_job(rows.front().data(Qt::UserRole).toString());
+      QStringList summary;
+      for(const auto& entry:j["queries"].toArray()){
+        const auto query=entry.toObject();
+        QStringList names;
+        for(const auto& alias:query["names"].toArray())names.append(alias.toString());
+        summary<<">"+names.join(", ")<<query["sequence"].toString();
+        if(summary.size()>=200){summary<<"Further queries are available in the job file.";break;}
+      }
+      jobDetails->setPlainText(summary.join('\n'));
+    }catch(const std::exception& e){jobDetails->setPlainText(QString::fromUtf8(e.what()));}
+  }
+  void load_job(const QString& path,bool retrieveOnly=false) {
     if (path.isEmpty())
       return;
     try {
-      QFile file(path);
-      if (!file.open(QIODevice::ReadOnly) || file.size() > 128 * 1024 * 1024)
-        throw std::runtime_error("Cannot read job or job too large");
-      QJsonParseError error;
-      const auto j = QJsonDocument::fromJson(file.readAll(), &error).object();
-      if (error.error != QJsonParseError::NoError ||
-          j["format"] != "Kleiotide BLAST job" || j["version"].toInt() != 1)
-        throw std::runtime_error("Invalid BLAST job");
+      if(activeJobs.contains(path))throw std::runtime_error("This job is already being monitored.");
+      const auto j=read_job(path);
       auto nextOptions = BlastOptions::from_json(j["options"].toObject());
       if (nextOptions.local)
         throw std::runtime_error("Use Local BLAST for local jobs.");
@@ -1264,8 +1554,11 @@ public:
               .arg(nextOptions.toolkit()
                        ? "NCBI BLAST+ executable: " + nextOptions.launcher
                        : QString("Built-in HTTPS"));
-      if (!confirm_submission(this, "Resume NCBI search?", resumeMessage))
+      if(retrieveOnly && nextBatch!=nextBatches.size())throw std::runtime_error("Resume the pending job first.");
+      if (!retrieveOnly && !confirm_submission(this, "Resume NCBI search?", resumeMessage))
         return;
+      if(activeJobs.contains(path) || !QFileInfo::exists(path))
+        throw std::runtime_error("The job changed while awaiting confirmation. Reopen Recent BLAST searches.");
       diagnostics = j["diagnostics"].toArray();
       while (diagnostics.size() > 400)
         diagnostics.removeFirst();
@@ -1275,7 +1568,7 @@ public:
       for (const auto &entry : diagnostics)
         details->appendPlainText(entry.toString());
       record(
-          "Resume confirmed; " +
+          retrieveOnly ? QString("Retrieved local results.") : "Resume confirmed; " +
           QString(nextOptions.toolkit()
                       ? "an interrupted BLAST+ batch is resubmitted explicitly"
                       : "saved HTTP RID retained"));
@@ -1285,7 +1578,8 @@ public:
       polls = 0;
       readyRetries = 0;
       emptyReplies = 0;
-      lastServer.clear();
+      lastServer=j["lastServer"].toString();
+      finishedAt=j["finishedAt"].toString();
       options = std::move(nextOptions);
       queries = std::move(nextQueries);
       batches = std::move(nextBatches);
@@ -1297,6 +1591,12 @@ public:
       hits = std::move(nextHits);
       metadataCache = j["metadataSchema"].toInt()==2?j["metadata"].toObject():QJsonObject{};
       jobPath = path;
+      if(retrieveOnly){
+        for(auto& hit:hits){
+          const auto cached=metadataCache.value(hit.accession).toObject();
+          if(!cached.isEmpty())apply_cached_metadata(hit,cached);
+        }
+      }
       {
         QSignalBlocker blockIdentity(identity), blockCoverage(coverage),
             blockExpect(expect);
@@ -1306,6 +1606,14 @@ public:
       }
       refresh();
       metadata = false;
+      if(retrieveOnly){
+        set_running(false);
+        tabs->setCurrentIndex(1);
+        openRid->setEnabled(false);
+        search_status(badge,"Completed — saved results","#d9f2dc");
+        status->setText(QString("Retrieved %1 hit rows from %2.").arg(model.rows.size()).arg(searchTime));
+        return;
+      }
       set_running(true);
       ++generation;
       schedule(rid.isEmpty() ? 0 : services.pollMs);

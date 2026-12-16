@@ -11,7 +11,7 @@ struct MergeSettings {
     unsigned maximumEdits=0; // Per added read: substitutions + inserted/deleted bases.
 };
 struct MergePlacement {SequenceId id=0;std::size_t start=0,length=0;};
-struct MergeConflict {std::size_t column=0;bool resolvedByQuality=false;};
+struct MergeConflict {std::size_t column=0;bool resolvedByQuality=false;char symbolConsensus='N';};
 struct MergeAlignedRow {SequenceId id=0;std::size_t begin=0,end=0;std::string symbols;};
 struct MergeContig {
     std::vector<SequenceId> ids;

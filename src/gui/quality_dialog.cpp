@@ -79,7 +79,7 @@ bool edit_trace_quality(std::shared_ptr<Document> source,const std::vector<Seque
 void MainWindow::quality_edit(bool trim){
     if(busy_)return;
     const auto ids=view_->selected_ids();
-    const bool changed=apply_trace_processing("Choose trace-quality partitions",ids,[&](auto source,const auto& scope) {
+    const bool changed=apply_trace_processing("Choose trace-quality partitions",ids,[&](auto source,const auto& scope,const QString&) {
         return edit_trace_quality(source,scope,trim?QualityOperation::TrimEnds:QualityOperation::CallsToN,this);
     });
     if (changed) { view_->refresh();update_state(); }

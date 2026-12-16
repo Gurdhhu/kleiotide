@@ -83,7 +83,7 @@ std::optional<Peak> best_peak(const std::vector<std::int32_t>& signal, std::size
     return best;
 }
 
-void examine_site(DoublePeakPlan& plan, const Sequence& row, std::span<const Site> sites, std::size_t index) {
+void examine_site(DoublePeakPlan& plan, const Sequence& row, std::span<const Site> sites, std::size_t index, bool navigation) {
     const auto center = sites[index].sample;
     if ((index && sites[index - 1].sample == center) ||
         (index + 1 < sites.size() && sites[index + 1].sample == center))
@@ -139,7 +139,7 @@ void examine_site(DoublePeakPlan& plan, const Sequence& row, std::span<const Sit
         }
     }
     if (!secondary || 100LL * secondary->height < std::int64_t(major->height) * plan.settings.secondaryPercent) return;
-    if (third && 100LL * third->height >= std::int64_t(major->height) * plan.settings.thirdPercent) {
+    if (!navigation && third && 100LL * third->height >= std::int64_t(major->height) * plan.settings.thirdPercent) {
         ++plan.thirdPeakExcluded;
         return;
     }
@@ -152,7 +152,7 @@ void examine_site(DoublePeakPlan& plan, const Sequence& row, std::span<const Sit
     const char primary = bases[oriented(major->channel)], minor = bases[oriented(secondary->channel)];
     constexpr std::string_view iupac = "~ACMGRSVTWYHKDBN";
     const char proposed = iupac[(1u << oriented(major->channel)) | (1u << oriented(secondary->channel))];
-    if (proposed == upperCurrent) return;
+    if (!navigation && proposed == upperCurrent) return;
     const char currentBase = upperCurrent == 'U' ? 'T' : upperCurrent;
     const auto shift = distance(major->sample, secondary->sample);
     plan.calls.push_back({row.id, column, current,
@@ -161,6 +161,45 @@ void examine_site(DoublePeakPlan& plan, const Sequence& row, std::span<const Sit
         third ? 100.0 * third->height / major->height : 0,
         100 * double(shift) / spacing, shift, currentBase != primary && currentBase != minor});
 }
+
+void scan_row(DoublePeakPlan& plan, const Sequence& row, const std::function<void()>& check, bool navigation) {
+    std::vector<Site> sites;
+    sites.reserve(row.symbols.residue_count());
+    std::size_t ordinal = 0;
+    for (std::size_t column = 0; column < row.symbols.size(); ++column) {
+        if ((column & 1023) == 0) check();
+        if (is_gap(row.symbols.text()[column])) continue;
+        ++plan.sites;
+        const auto currentOrdinal = ordinal++;
+        if (const auto anchor = trace_sample_anchor(*row.trace, currentOrdinal)) {
+            const bool edited = manually_edited_call(*row.trace, currentOrdinal, row.symbols.text()[column]);
+            // Protected sites still bound the windows of their neighbors.
+            sites.push_back({column, *anchor, plan.settings.excludeEdited && edited});
+        } else
+            ++plan.unanchored;
+    }
+    if (row.trace->reversed) std::reverse(sites.begin(), sites.end());
+    const auto firstCall = plan.calls.size();
+    for (std::size_t i = 0; i < sites.size(); ++i) {
+        if ((i & 255) == 0) check();
+        if (sites[i].protectedEdit) ++plan.editedExcluded;
+        else examine_site(plan, row, sites, i, navigation);
+    }
+    if (row.trace->reversed)
+        std::reverse(plan.calls.begin() + static_cast<std::ptrdiff_t>(firstCall), plan.calls.end());
+}
+}
+
+std::vector<std::size_t> multiple_peak_columns(const Sequence& row, unsigned secondary, unsigned displacement, bool excludeEdited) {
+    if (!row.trace || secondary > 100 || displacement > 100) return {};
+    DoublePeakPlan plan;
+    plan.settings.secondaryPercent = secondary;
+    plan.settings.displacementPercent = displacement;
+    plan.settings.excludeEdited = excludeEdited;
+    scan_row(plan, row, []{}, true);
+    std::vector<std::size_t> columns;
+    for (const auto& call : plan.calls) columns.push_back(call.column);
+    return columns;
 }
 
 DoublePeakPlan plan_double_peaks(const Document& document, DoublePeakSettings settings,
@@ -180,30 +219,7 @@ DoublePeakPlan plan_double_peaks(const Document& document, DoublePeakSettings se
         check();
         if (!row.trace || (!settings.allTraces && !selectedIds.contains(row.id))) continue;
         ++plan.rows;
-        std::vector<Site> sites;
-        sites.reserve(row.symbols.residue_count());
-        std::size_t ordinal = 0;
-        for (std::size_t column = 0; column < row.symbols.size(); ++column) {
-            if ((column & 1023) == 0) check();
-            if (is_gap(row.symbols.text()[column])) continue;
-            ++plan.sites;
-            const auto currentOrdinal = ordinal++;
-            if (const auto anchor = trace_sample_anchor(*row.trace, currentOrdinal)) {
-                const bool edited = manually_edited_call(*row.trace, currentOrdinal, row.symbols.text()[column]);
-                // Protected sites still bound the windows of their neighbors.
-                sites.push_back({column, *anchor, settings.excludeEdited && edited});
-            } else
-                ++plan.unanchored;
-        }
-        if (row.trace->reversed) std::reverse(sites.begin(), sites.end());
-        const auto firstCall = plan.calls.size();
-        for (std::size_t i = 0; i < sites.size(); ++i) {
-            if ((i & 255) == 0) check();
-            if (sites[i].protectedEdit) ++plan.editedExcluded;
-            else examine_site(plan, row, sites, i);
-        }
-        if (row.trace->reversed)
-            std::reverse(plan.calls.begin() + static_cast<std::ptrdiff_t>(firstCall), plan.calls.end());
+        scan_row(plan, row, check, false);
     }
     check();
     return plan;

@@ -1,5 +1,13 @@
+#include "gui/panel_close.hpp"
+#include <QSettings>
+#include <QCheckBox>
 #include <QCryptographicHash>
 #include "gui/chromatogram_view.hpp"
+#include "core/double_peaks.hpp"
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QFormLayout>
+#include <QPainterPath>
 #include <QComboBox>
 #include <QFileInfo>
 #include <QHBoxLayout>
@@ -297,6 +305,22 @@ void TraceCanvas::select_call(std::size_t call) {
         column_=*column;if(cell_requested)cell_requested(row_.id,*column);
     }else if(evidence_selected)evidence_selected(QString("Imported call %1 was deleted from the alignment; its original signal remains visible.").arg(static_cast<qulonglong>(call+1)));
 }
+void TraceCanvas::step_peak(int delta, unsigned secondary, unsigned displacement, bool excludeEdited) {
+    if (!active_) return;
+    const auto columns = multiple_peak_columns(row_, secondary, displacement, excludeEdited);
+    if (columns.empty()) {
+        if (evidence_selected) evidence_selected("No multiple peaks at the current thresholds in this trace.");
+        return;
+    }
+    const auto next = std::upper_bound(columns.begin(), columns.end(), column_);
+    const auto previous = std::lower_bound(columns.begin(), columns.end(), column_);
+    const auto target = delta > 0 ? (next == columns.end() ? columns.front() : *next)
+                                  : (previous == columns.begin() ? columns.back() : *std::prev(previous));
+    insertionSample_.reset();
+    focus_column(target);
+    if (cell_requested) cell_requested(row_.id, target);
+}
+
 void TraceCanvas::step_call(int delta) {
     if(!active_)return;
     const auto& traceData=*row_.trace->original;const auto focus=position(column_);
@@ -444,6 +468,20 @@ void TraceCanvas::keyPressEvent(QKeyEvent* event){
 void TraceCanvas::wheelEvent(QWheelEvent* event) {
     horizontalScrollBar()->setValue(horizontalScrollBar()->value()-(event->angleDelta().x()?event->angleDelta().x():event->angleDelta().y()));event->accept();
 }
+namespace {
+struct PeakNavigation {
+    QSettings settings{QSettings::defaultFormat(),QSettings::UserScope,"Kleiotide","Kleiotide"};
+    int height, displacement;
+    bool excludeEdited;
+
+    PeakNavigation() {
+        settings.beginGroup("peakNavigation");
+        height=std::clamp(settings.value("height",60).toInt(),0,100);
+        displacement=std::clamp(settings.value("displacement",20).toInt(),0,100);
+        excludeEdited=settings.value("excludeEdited",false).toBool();
+    }
+};
+}
 ChromatogramPanel::ChromatogramPanel(QWidget* parent):QWidget(parent) {
     setObjectName("chromatogramPanel");auto* layout=new QVBoxLayout(this);layout->setContentsMargins(5,3,5,3);layout->setSpacing(3);
     auto* controls=new QHBoxLayout;choices_=new QComboBox(this);choices_->setObjectName("traceSequence");choices_->setMinimumWidth(180);choices_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
@@ -452,12 +490,70 @@ ChromatogramPanel::ChromatogramPanel(QWidget* parent):QWidget(parent) {
     for(const auto& [label,delta]:std::array<std::pair<const char*,int>,2>{{{"‹",-1},{"›",1}}}){
         auto* button=new QPushButton(label,this);button->setMaximumWidth(30);button->setToolTip(delta<0?"Previous imported call":"Next imported call");connect(button,&QPushButton::clicked,this,[this,delta]{canvas_->step_call(delta);});controls->addWidget(button);
     }
+    auto peakButton=[&](int direction) {
+        auto* button=new QPushButton(this);
+        button->setObjectName(direction<0?"previousDoublePeak":"nextDoublePeak");
+        button->setToolTip(direction<0?"Previous double peak":"Next double peak");
+        button->setAccessibleName(button->toolTip());
+        button->setIconSize(QSize(26,18));
+        button->setFixedWidth(36);
+        connect(button,&QPushButton::clicked,this,[this,direction]{
+            const PeakNavigation options;
+            canvas_->step_peak(direction,options.height,options.displacement,options.excludeEdited);
+        });
+        controls->addWidget(button);
+        return button;
+    };
+    prevPeak_=peakButton(-1);
+    nextPeak_=peakButton(1);
+    peakSettings_=new QPushButton(this);
+    auto* settings=peakSettings_;
+    settings->setIconSize(QSize(18,18));
+    settings->setAccessibleName("Multiple peak navigation settings");
+    settings->setObjectName("peakNavigationSettings");
+    settings->setToolTip("Change thresholds for navigating double, triple and quadruple peaks.");
+    settings->setFixedWidth(30);
+    controls->addWidget(settings);
+    connect(settings,&QPushButton::clicked,this,[this]{
+        QDialog dialog(this);
+        dialog.setWindowTitle("Multiple peak navigation");
+        auto* form=new QFormLayout(&dialog);
+        const auto percent=[&](int value,const QString& label,const QString& tip) {
+            auto* box=new QSpinBox;
+            box->setRange(0,100);
+            box->setSuffix("%");
+            box->setValue(value);
+            box->setToolTip(tip);
+            form->addRow(label,box);
+            return box;
+        };
+        PeakNavigation options;
+        auto* height=percent(options.height,"Minimum secondary peak height","Relative to the tallest peak at this call.");
+        auto* shift=percent(options.displacement,"Maximum peak displacement","Distance between peak tops as a fraction of local base spacing.");
+        auto* exclude=new QCheckBox("Exclude hand-edited bases");
+        exclude->setChecked(options.excludeEdited);
+        exclude->setToolTip("Skip manually edited calls when stepping between peaks.");
+        form->addRow(exclude);
+        form->addRow(new QLabel("Includes calls with three or four peaks. No bases are changed."));
+        auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
+        form->addRow(buttons);
+        connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
+        connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+        if(dialog.exec()==QDialog::Accepted) {
+            options.settings.setValue("height",height->value());
+            options.settings.setValue("displacement",shift->value());
+            options.settings.setValue("excludeEdited",exclude->isChecked());
+        }
+    });
     auto* zoom=new QSpinBox(this);zoom->setObjectName("traceZoom");zoom->setRange(25,400);zoom->setSingleStep(25);zoom->setValue(100);zoom->setSuffix("%");zoom->setToolTip("Horizontal trace zoom; original samples remain unchanged.");
     controls->addWidget(new QLabel("Zoom",this));controls->addWidget(zoom);
     gain_=new QSpinBox(this);auto* gain=gain_;gain->setObjectName("traceGain");gain->setRange(10,1000);gain->setSingleStep(10);gain->setValue(100);gain->setSuffix("%");gain->setToolTip("Adjust this chromatogram’s display gain. Each trace keeps its own gain in the session.");controls->addWidget(new QLabel("Gain",this));controls->addWidget(gain);
     auto* spacing=new QComboBox(this);spacing->setObjectName("traceSpacing");spacing->addItems({"Sample spacing","Alignment spacing"});
     spacing->setToolTip("Sample spacing shows original coordinates. Alignment spacing stretches/compresses display intervals to current alignment columns; original evidence stays unchanged.");controls->addWidget(spacing);
     connect(spacing,qOverload<int>(&QComboBox::currentIndexChanged),this,[this](int index){canvas_->set_alignment_spacing(index==1);});
+    auto* close=panel_close(this,"trace","trace viewer");
+    connect(close,&QToolButton::clicked,this,[this]{if(parentWidget())parentWidget()->hide();});
+    controls->addWidget(close);
     layout->addLayout(controls);
     source_=new QLabel(this);source_->setTextFormat(Qt::PlainText);source_->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);source_->setObjectName("traceSource");source_->setTextInteractionFlags(Qt::TextSelectableByMouse);layout->addWidget(source_);
     canvas_=new TraceCanvas(this);layout->addWidget(canvas_,1);
@@ -482,6 +578,47 @@ ChromatogramPanel::ChromatogramPanel(QWidget* parent):QWidget(parent) {
 }
 void ChromatogramPanel::set_residue_palette(ResiduePalette palette,const CustomResidueColors& colors){
     canvas_->set_residue_palette(palette,colors);
+    const auto ink=peakSettings_->palette().color(QPalette::ButtonText);
+    QPixmap gear(54,54);
+    gear.fill(Qt::transparent);
+    QPainter painter(&gear);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.translate(27,27);
+    painter.scale(3,3);
+    painter.setPen(QPen(ink,3));
+    painter.drawEllipse(QPointF(0,0),4.6,4.6);
+    for(int tooth=0;tooth<8;++tooth) {
+        painter.drawLine(QPointF(0,5),QPointF(0,6.6));
+        painter.rotate(45);
+    }
+    painter.end();
+    peakSettings_->setIcon(QIcon(gear));
+
+    for(auto* button : {prevPeak_, nextPeak_}) {
+        QPixmap icon(78,54);
+        icon.fill(Qt::transparent);
+        QPainter paint(&icon);
+        paint.setRenderHint(QPainter::Antialiasing);
+        paint.scale(3,3);
+        const auto peak=[&](char symbol, int x, int top) {
+            const auto color=alignment_residue_paint(symbol,palette,ResidueDisplay::Letters,colors,
+                                                      button->palette().color(QPalette::Button)).foreground;
+            paint.setPen(QPen(color,1.9,Qt::SolidLine,Qt::RoundCap));
+            QPainterPath path;
+            path.moveTo(x-9,16.5);
+            path.cubicTo(x-5,16,x-3,top,x,top);
+            path.cubicTo(x+2,top,x+4,15,x+8,16.5);
+            paint.drawPath(path);
+        };
+        peak('T',10,1);
+        peak('C',17,4);
+        if(button==nextPeak_) {paint.translate(26,0);paint.scale(-1,1);}
+        paint.setPen(Qt::NoPen);
+        paint.setBrush(ink);
+        paint.drawPolygon(QPolygonF{{0,9},{10,5},{10,7.6},{21,7.6},{21,10.4},{10,10.4},{10,13}});
+        paint.end();
+        button->setIcon(QIcon(icon));
+    }
 }
 bool ChromatogramPanel::has_traces()const {return choices_->count()!=0;}
 const Sequence* ChromatogramPanel::current_row() const {

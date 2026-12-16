@@ -45,7 +45,7 @@ Options include task presets where available, seed size (0 uses the task default
 E value, target count, identity/query-cover filters, masking, strands, nucleotide
 scores, protein matrix/composition statistics, applicable genetic codes, CPU
 threads and a time limit. tblastx is ungapped, so gap-cost controls are hidden.
-The installed executable validates scoring combinations it supports.
+Expand **Advanced** for scoring, masking and sequence interpretation. The installed executable validates scoring combinations it supports.
 
 Execution is asynchronous. The search window uses a names/sequence snapshot captured when it opened and leaves the originating alignment editable. Cancel or the
 running-time limit stops the local child process. The Results tab records the
@@ -55,7 +55,9 @@ local child processes.
 
 ## Results
 
-The 15-column table and XLSX/TSV/CSV exports include query/hit ordinals, original
+**Graphic summary** shows the aligned segments along the full query. Hover over the graphic to see each HSP’s coordinates, percentage identity and color key.
+
+The 15 data columns in the table and XLSX/TSV/CSV exports include query/hit ordinals, original
 subject names, identity, query coverage, HSP count, E value, length, mismatches,
 query/hit coordinates and bit score. Identity and most metrics describe the
 highest-bit-score HSP; coverage is the union of all query spans. Translated

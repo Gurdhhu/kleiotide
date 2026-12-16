@@ -9,6 +9,7 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QStyledItemDelegate>
+#include <QSortFilterProxyModel>
 
 #include <QAbstractItemModel>
 #include <QCheckBox>
@@ -175,6 +176,45 @@ public:
     }
 };
 
+// Read the full matrix directly from the preview, including for large cohorts.
+class CoverageModel final : public QAbstractTableModel {
+public:
+    using QAbstractTableModel::QAbstractTableModel;
+    void set_preview(const ConcatenationPreview* preview,QStringList headings={}) {
+        beginResetModel();
+        preview_=preview;
+        headers_=std::move(headings);
+        endResetModel();
+    }
+    int rowCount(const QModelIndex& = {}) const override { return preview_?int(preview_->samples.size()):0; }
+    int columnCount(const QModelIndex& = {}) const override { return int(headers_.size()); }
+    QVariant headerData(int section,Qt::Orientation orientation,int role) const override {
+        if(orientation==Qt::Horizontal && role==Qt::DisplayRole)return headers_.value(section);
+        return {};
+    }
+    QVariant data(const QModelIndex& index,int role) const override {
+        if(!index.isValid() || !preview_)return {};
+        const auto& sample=preview_->samples[index.row()];
+        if(index.column()==0){
+            if(role==Qt::DisplayRole || role==Qt::ToolTipRole || role==Qt::UserRole+1)return label(sample.name);
+            return {};
+        }
+        const auto part=index.column()-1;
+        const auto known=sample.knownSites[part],width=preview_->partitions[part].width;
+        if(role==Qt::DisplayRole)return known?"Data":"Absent";
+        if(role==Qt::UserRole || role==Qt::UserRole+1)return double(known)/width;
+        if(role==Qt::ToolTipRole){
+            if(known)return QString("%1 of %2 columns with known data").arg(known).arg(width);
+            const QStringList reasons{"no matched row","gaps only","unknown symbols only","data"};
+            return QString("No known data: %1").arg(reasons.value(int(sample.coverage[part])));
+        }
+        return {};
+    }
+private:
+    const ConcatenationPreview* preview_=nullptr;
+    QStringList headers_;
+};
+
 class CoverageTables final : public QWidget {
 public:
     explicit CoverageTables(QWidget* parent,const Document* source=nullptr) : QWidget(parent), source_(source) {
@@ -219,7 +259,25 @@ public:
                 table->setVisible(expanded && data_);
             });
         }
-        grid_=make_table("sampleOccupancy");
+        filter_=new QLineEdit(this);
+        filter_->setObjectName("sampleNameFilter");
+        filter_->setPlaceholderText("Filter preview by sample name");
+        filter_->setClearButtonEnabled(true);
+        filter_->setToolTip("Show matching names in this table. The alignment and exports include all retained samples.");
+        layout->addWidget(filter_);
+        grid_=new QTableView(this);
+        grid_->setObjectName("sampleOccupancy");
+        grid_->verticalHeader()->hide();
+        matrix_=new CoverageModel(grid_);
+        auto* proxy=new QSortFilterProxyModel(grid_);
+        proxy->setSourceModel(matrix_);
+        proxy->setFilterKeyColumn(0);
+        proxy->setFilterCaseSensitivity(Qt::CaseInsensitive);
+        proxy->setSortRole(Qt::UserRole+1);
+        grid_->setModel(proxy);
+        grid_->horizontalHeader()->setSortIndicator(-1,Qt::AscendingOrder);
+        grid_->setSortingEnabled(true);
+        connect(filter_,&QLineEdit::textChanged,proxy,&QSortFilterProxyModel::setFilterFixedString);
         grid_->setItemDelegate(new CoverageDelegate(grid_));
         grid_->setToolTip("Blue bars show the fraction of a partition with known data. Gaps and unknown-only samples are absent.");
         layout->addWidget(grid_,1);
@@ -227,7 +285,7 @@ public:
         layout->addLayout(commands);
         copy_=new QPushButton("Copy table",this);
         save_=new QPushButton("Save table…",this);
-        copy_->setToolTip("Copy every retained sample, even if the preview shows only the first 250, as tab-separated text.");
+        copy_->setToolTip("Copy all retained samples as tab-separated text.");
         save_->setToolTip("Save the complete coverage matrix, sample counts and partition diagnostics as XLSX, TSV or CSV.");
         commands->addWidget(copy_);commands->addWidget(save_);commands->addStretch();
         connect(copy_,&QPushButton::clicked,this,[this] {
@@ -249,7 +307,7 @@ public:
     void reset() {
         data_=nullptr;
         summary_->clear();
-        grid_->clear();grid_->setRowCount(0);grid_->setColumnCount(0);
+        matrix_->set_preview(nullptr);
         occupancy_->hide();details_->hide();
         occupancyToggle_->setEnabled(false);detailToggle_->setEnabled(false);
         copy_->setEnabled(false);save_->setEnabled(false);
@@ -270,26 +328,8 @@ public:
         fill_table(details_,detail_rows());
         occupancyToggle_->setEnabled(true);detailToggle_->setEnabled(true);
         occupancy_->setVisible(occupancyToggle_->isChecked());details_->setVisible(detailToggle_->isChecked());
-        auto headings=matrix_headers();
-        grid_->setColumnCount(headings.size());
-        grid_->setHorizontalHeaderLabels(headings);
+        matrix_->set_preview(data_,matrix_headers());
         grid_->setColumnWidth(0,180);
-        const auto shown=std::min<std::size_t>(250,count);
-        grid_->setRowCount(static_cast<int>(shown));
-        for (std::size_t i=0;i<shown;++i) {
-            const auto& sample=coverage.samples[i];
-            auto* title=new QTableWidgetItem(label(sample.name));title->setToolTip(title->text());
-            grid_->setItem(static_cast<int>(i),0,title);
-            for (std::size_t j=0;j<partitions;++j) {
-                const auto known=sample.knownSites[j],width=coverage.partitions[j].width;
-                auto* item=new QTableWidgetItem(known?"Data":"Absent");
-                item->setData(Qt::UserRole,static_cast<double>(known)/width);
-                item->setToolTip(known?QString("%1 of %2 columns with known data").arg(known).arg(width):
-                    QString("No known data: %1").arg(QStringList{"no matched row","gaps only","unknown symbols only","data"}[static_cast<int>(sample.coverage[j])]));
-                grid_->setItem(static_cast<int>(i),static_cast<int>(j+1),item);
-            }
-        }
-        if (shown<count) summary_->setText(summary_->text()+QString("\nShowing the first %1 samples. Copy and Save include every retained sample.").arg(shown));
         copy_->setEnabled(count!=0);save_->setEnabled(true);
     }
 private:
@@ -343,7 +383,10 @@ private:
     const ConcatenationPreview* data_=nullptr;
     QLabel* summary_;
     QToolButton *occupancyToggle_,*detailToggle_;
-    QTableWidget *occupancy_,*details_,*grid_;
+    QLineEdit* filter_;
+    QTableWidget *occupancy_,*details_;
+    QTableView* grid_;
+    CoverageModel* matrix_;
     QPushButton *copy_,*save_;
 };
 

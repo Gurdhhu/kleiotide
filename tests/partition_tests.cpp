@@ -232,6 +232,16 @@ int main() try {
     Document joined;
     joined.load({{"one","A~~TG~AC"},{"two","A~~~~CCC"}});
     joined.split_partition(5,"first","second");
+    Document pasted;
+    const auto copied=joined.subset({1,2});
+    pasted.insert_document(copied,0);
+    require(pasted.partitions()==copied.partitions() && pasted.rows().size()==2,"Paste adopts partitions");
+    pasted.undo();
+    require(pasted.partitions().empty() && pasted.rows().empty(),"Undo removes pasted layout and sequences");
+    pasted.redo();
+    require(pasted.partitions()==copied.partitions() && pasted.rows().size()==2,"Redo restores pasted layout");
+    pasted.split_partition(1,"a","b");
+    reject([&]{pasted.insert_document(copied,0);});
     const auto plan=plan_sequence_merge(joined,{1,2},{});
     require(plan.symbols.size()==8&&plan.gapConflicts==0,
             "Partitioned merge treated terminal gaps as internal across a boundary.");

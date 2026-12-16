@@ -26,12 +26,21 @@ struct BlastOptions {
   QJsonObject json() const;
   static BlastOptions from_json(const QJsonObject &);
 };
+struct BlastSpan {
+  int first, last;
+  double identity;
+};
+struct BlastGraphic {
+  int length = 0;
+  QList<BlastSpan> spans;
+};
 struct BlastHit {
   QString queryId, accession, species, identifier, title, taxonomy, authors,
       date;
   double identity = 0, coverage = 0, evalue = 0, bits = 0;
   int hsps = 0, length = 0, mismatches = 0, qstart = 0, qend = 0, hstart = 0,
       hend = 0;
+  BlastGraphic graphic;
 };
 std::vector<BlastQuery> blast_queries(const Document &,
                                       const std::vector<SequenceId> &,
@@ -53,7 +62,8 @@ bool blast_numeric_column(int, bool local = false);
 QStringList blast_databases(bool protein);
 using BlastTable = std::vector<QStringList>;
 BlastTable blast_table(const std::vector<BlastQuery> &,
-                       const std::vector<BlastHit> &, const BlastOptions &);
+                       const std::vector<BlastHit> &, const BlastOptions &,
+                       std::vector<BlastGraphic>* graphics = nullptr);
 TableReport blast_report(const BlastTable&, const BlastOptions&, const QString& searchTime, const QString& backendVersion, const QString& arguments = {});
 QByteArray blast_tsv(const BlastTable &, bool local = false);
 QByteArray blast_xlsx(const BlastTable &, bool local = false,

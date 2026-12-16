@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(Kleiotide VERSION 0.31.7 LANGUAGES CXX)
+project(Kleiotide VERSION 0.31.9 LANGUAGES CXX)
 if(POLICY CMP0177)
   cmake_policy(SET CMP0177 NEW)
 endif()
@@ -148,6 +148,7 @@ if(KLEIOTIDE_BUILD_GUI)
     src/gui/group_import_dialog.cpp
     src/gui/identity_group_dialog.cpp
     src/gui/merge_dialog.cpp
+    src/gui/merge_traces.cpp
     src/gui/abif_batch_export.cpp
     src/gui/abif_export_dialog.cpp
     src/gui/collapse_dialog.cpp

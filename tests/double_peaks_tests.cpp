@@ -76,6 +76,24 @@ int main() try {
     Document caseOnly;
     caseOnly.load({mixed});
     require(plan_double_peaks(caseOnly, {true}, {}).calls.empty(), "A case-only edit is protected");
+    require(multiple_peak_columns(document.sequence(1),60,20)==std::vector<std::size_t>{0,2,5},
+        "Navigation includes triple peaks and edits and excludes deleted calls");
+    require(multiple_peak_columns(document.sequence(1),60,20,true)==std::vector<std::size_t>{0,2},
+            "Navigation can skip manually edited calls while retaining triple peaks");
+    require(multiple_peak_columns(document.sequence(1),61,20)==std::vector<std::size_t>{2},
+        "Navigation respects a stricter height threshold");
+    require(multiple_peak_columns(document.sequence(1),60,30)==std::vector<std::size_t>{0,2,3,5},
+        "Navigation respects displacement relative to base spacing");
+    auto four=test::double_peak_read("four channels",false);
+    auto fourLink=std::make_shared<TraceLink>(*four.trace);
+    auto fourTrace=std::make_shared<Chromatogram>(*fourLink->original);
+    fourTrace->channels[2][40]=80;
+    fourLink->original=fourTrace;
+    four.trace=fourLink;
+    Document fourChannels;
+    fourChannels.load({four});
+    require(multiple_peak_columns(fourChannels.sequence(1),75,20)==std::vector<std::size_t>{2},
+        "Navigation also accepts four peaks");
     const auto protectedPlan = plan_double_peaks(document, {}, {1, 3});
     require(protectedPlan.calls.size() == 1 && protectedPlan.editedExcluded == 1, "Default protects edited calls");
     DoublePeakSettings includeEdited;
@@ -134,6 +152,8 @@ int main() try {
 
     document.transform({2}, Document::Transform::ReverseComplement);
     require(plan_double_peaks(document, {}, {2}).editedExcluded == 1, "Protected edits follow reverse complementation");
+    require(multiple_peak_columns(document.sequence(2),60,20)==std::vector<std::size_t>{1,4,6},
+        "Reversed navigation follows the Current row in display order");
     const auto reverse = plan_double_peaks(document, includeEdited, {2});
     require(reverse.calls.size() == 2 && reverse.calls[0].column == 1 && reverse.calls[0].proposed == 'k' &&
         reverse.calls[1].column == 6 && reverse.calls[1].proposed == 'Y' && reverse.calls[1].major == 'T',

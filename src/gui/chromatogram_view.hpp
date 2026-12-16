@@ -10,6 +10,7 @@
 #include <functional>
 class QComboBox;
 class QSpinBox;
+class QPushButton;
 class QKeyEvent;
 class QLabel;
 namespace kleiotide {
@@ -37,6 +38,7 @@ public:
     double column_x(std::size_t column) const;
     TracePosition position(std::size_t column) const;
     void step_call(int delta);
+    void step_peak(int delta, unsigned secondary, unsigned displacement, bool excludeEdited=false);
     struct Label {std::size_t column;double sample;char symbol;bool inserted;bool edited=false;};
     std::vector<Label> current_labels() const;
     SequenceId sequence_id() const {return active_?row_.id:0;}
@@ -124,6 +126,8 @@ private:
     void update_position(std::size_t column);
     Document* document_=nullptr;
     QComboBox* choices_=nullptr;
+    QPushButton *prevPeak_, *nextPeak_;
+    QPushButton* peakSettings_;
     QSpinBox* gain_=nullptr;
     QHash<QString,int> gains_;
     QString gainKey_;

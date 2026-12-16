@@ -87,7 +87,7 @@ MergeContig consensus(const std::vector<Input>& rows,const MergeSettings& settin
             }
             if(sufficient){symbol=iupac(winner);++result.qualityResolved;resolved=true;}
         }
-        if(baseConflict||gapConflict)result.conflicts.push_back({c,resolved});
+        if(baseConflict||gapConflict)result.conflicts.push_back({c,resolved,iupac(seen)});
         result.symbols.push_back(symbol);
     }
     if(retainAlignment)result.differences.resize(width);

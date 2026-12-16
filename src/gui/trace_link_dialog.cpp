@@ -60,7 +60,10 @@ public:
   if(i.column()==4)return reasons[row];
   if(assignments[row]<0)return "Not attempted";
   if(row>=results.size())return "Mapping pending";
-  return QString::fromStdString(i.column()==2?results[row].orientation:results[row].quality);
+  const auto& mapping=results[row];
+  if(i.column()==2)return QString::fromStdString(mapping.orientation);
+  return QString("%1 (overlap %2 bp, %3% identity)").arg(QString::fromStdString(mapping.quality))
+      .arg(mapping.aligned).arg(mapping.identity*100,0,'f',1);
  }
  Qt::ItemFlags flags(const QModelIndex& i)const override{return QAbstractTableModel::flags(i)|(i.column()==1?Qt::ItemIsEditable:Qt::NoItemFlags);}
  bool setData(const QModelIndex& i,const QVariant& value,int role)override{if(role!=Qt::EditRole||i.column()!=1)return false;const auto file=value.toInt();if(file< -1||file>=int(files.size()))return false;if(assignments[i.row()]==file)return true;assignments[i.row()]=file;manual[i.row()]=true;reasons[i.row()]=file<0?"Unassigned manually — choose an AB1 to map":"Manual assignment";if(invalidate)invalidate();emit dataChanged(index(0,0),index(rowCount()-1,5));return true;}
@@ -139,7 +142,7 @@ class Dialog final:public QDialog{public:
    if (!model.files.empty()) { model.invalidate();suggest_files({},true); }
    else model.refresh();
   };
-  table=new QTableView(this);table->setObjectName("traceAssignments");table->setModel(&model);table->setItemDelegateForColumn(0,new IdentifierDelegate(table));table->setItemDelegateForColumn(1,new Delegate(&model,table));table->setItemDelegateForColumn(5,new AddDelegate(table));table->setWordWrap(false);table->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);const int widths[]={180,260,100,120,230,100};for(int c=0;c<6;++c)table->setColumnWidth(c,widths[c]);table->horizontalHeader()->setSectionResizeMode(1,QHeaderView::Stretch);table->setMaximumHeight(table->horizontalHeader()->sizeHint().height()+int(std::min<std::size_t>(16,model.ids.size()))*table->verticalHeader()->defaultSectionSize()+table->horizontalScrollBar()->sizeHint().height()+4);l->addWidget(table,1);
+  table=new QTableView(this);table->setObjectName("traceAssignments");table->setModel(&model);table->setItemDelegateForColumn(0,new IdentifierDelegate(table));table->setItemDelegateForColumn(1,new Delegate(&model,table));table->setItemDelegateForColumn(5,new AddDelegate(table));table->setWordWrap(false);table->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);const int widths[]={180,260,100,310,230,100};for(int c=0;c<6;++c)table->setColumnWidth(c,widths[c]);table->horizontalHeader()->setSectionResizeMode(1,QHeaderView::Stretch);table->setMaximumHeight(table->horizontalHeader()->sizeHint().height()+int(std::min<std::size_t>(16,model.ids.size()))*table->verticalHeader()->defaultSectionSize()+table->horizontalScrollBar()->sizeHint().height()+4);l->addWidget(table,1);
   status=new QLabel("Add AB1 files to begin.");status->setObjectName("traceLinkStatus");status->setWordWrap(true);l->addWidget(status);auto* b=new QDialogButtonBox(QDialogButtonBox::Apply|QDialogButtonBox::Cancel);l->addWidget(b);apply=b->button(QDialogButtonBox::Apply);apply->setObjectName("traceLinkApply");apply->setEnabled(false);preview=b->addButton("Preview",QDialogButtonBox::ActionRole);preview->setObjectName("traceLinkPreview");add=b->addButton("Add AB1 files…",QDialogButtonBox::ActionRole);add->setObjectName("traceLinkAdd");b->removeButton(add);l->insertWidget(0,add,0,Qt::AlignLeft);auto firstFont=add->font();firstFont.setBold(true);add->setFont(firstFont);add->setText("Batch add AB1 files…");add->setToolTip("Load a batch of AB1 files and suggest their matching sequences.");auto* firstNote=new QLabel("Start by batch adding AB1 files; matching names are assigned automatically. Then review, correct and apply the assignments.");firstNote->setWordWrap(true);l->insertWidget(1,firstNote);l->insertWidget(l->count()-1,help);
   if (!partition.isEmpty()) {
    auto* heading = new QLabel(tr("Partition: %1").arg(partition), this);
@@ -258,7 +261,16 @@ class Dialog final:public QDialog{public:
   if(planned>=budget){status->setText("Mapping preview exceeds the working-memory limit; choose fewer sequences.");return;}
   const auto cells=std::min<std::size_t>(8000000,(budget-planned)/16);
   busy(true);model.results.clear();model.refresh();revision=model.source->state_id();cancel=std::make_shared<std::atomic_bool>(false);auto* w=new QFutureWatcher<std::vector<TraceMapping>>(this);const auto source=model.source;const auto ids=model.ids;const auto files=model.files;const auto assignments=model.assignments;const auto cancelled=cancel;status->setText("Mapping both orientations…");
-  connect(w,&QFutureWatcher<std::vector<TraceMapping>>::finished,this,[this,w]{model.results=w->result();w->deleteLater();busy(false);model.refresh();if(closing){QDialog::reject();return;}bool valid=false;std::size_t failed=0;for(const auto& r:model.results){valid|=bool(r.link);failed+=!r.link;}apply->setEnabled(valid&&revision==model.source->state_id());status->setText(QString("%1 mappings ready; %2 unassigned/failed rows will keep their current traces. Review Terrible mappings carefully before linking.").arg(model.results.size()-failed).arg(failed));});
+  connect(w,&QFutureWatcher<std::vector<TraceMapping>>::finished,this,[this,w]{model.results=w->result();w->deleteLater();busy(false);model.refresh();if(closing){QDialog::reject();return;}bool valid=false;std::size_t failed=0;for(const auto& r:model.results){valid|=bool(r.link);failed+=!r.link;}apply->setEnabled(valid&&revision==model.source->state_id());
+   const auto unassigned=std::count(model.assignments.begin(),model.assignments.end(),-1);
+   const auto weak=std::count_if(model.results.begin(),model.results.end(),[](const auto& r){return r.link&&r.quality=="Terrible";});
+   status->setText(QString("<table cellspacing='4' cellpadding='5' style='color:#17212b'><tr>"
+       "<td bgcolor='#d8efdf'>Mappings ready: <b>%1</b></td>"
+       "<td bgcolor='#e0e5ee'>Unassigned: <b>%2</b></td>"
+       "<td bgcolor='#fff0bd'>Review needed: <b>%3</b></td></tr></table>")
+       .arg(model.results.size()-failed-weak).arg(unassigned).arg(failed-unassigned+weak));
+   status->setToolTip("Review failed and Terrible mappings. Apply includes Terrible mappings. Failed and unassigned rows keep their existing traces.");
+  });
   w->setFuture(QtConcurrent::run([source,ids,files,assignments,cancelled,cells]{std::vector<TraceMapping> results;for(std::size_t i=0;i<ids.size();++i){TraceMapping result;try{if(cancelled->load())break;if(assignments[i]>=0)result=map_trace(source->sequence(ids[i]).symbols.text(),files[assignments[i]].original,[cancelled]{return cancelled->load();},cells);}catch(const std::exception& e){result.reason=e.what();}results.push_back(std::move(result));}return results;}));
  }
 };}

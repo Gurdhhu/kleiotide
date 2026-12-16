@@ -32,6 +32,7 @@ struct DoublePeakPlan {
     std::size_t rows = 0, sites = 0, unanchored = 0, unresolvedMajor = 0, thirdPeakExcluded = 0, editedExcluded = 0;
 };
 
+std::vector<std::size_t> multiple_peak_columns(const Sequence&, unsigned secondary, unsigned displacement, bool excludeEdited=false);
 DoublePeakPlan plan_double_peaks(const Document&, DoublePeakSettings,
                                const std::vector<SequenceId>& selected,
                                const std::function<bool()>& cancelled = {});

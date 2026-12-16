@@ -5,6 +5,7 @@
 #include <atomic>
 #include <memory>
 class QLineEdit;
+class QComboBox;
 class QCheckBox;
 class QSpinBox;
 class QLabel;
@@ -40,6 +41,10 @@ private:
     std::uint64_t current_=0;
     std::shared_ptr<std::atomic_bool> cancelled_;
     bool available_=true,searching_=false,dirty_=true;
+    void show_hits();
+    void remember_query();
+    QComboBox* history_;
+    QPushButton* hits_;
     QLineEdit* query_=nullptr;
     QSpinBox* mismatches_=nullptr;
     void update_mismatch_limit();

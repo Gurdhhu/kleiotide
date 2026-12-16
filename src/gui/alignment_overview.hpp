@@ -1,6 +1,7 @@
 #pragma once
 #include "core/overview.hpp"
 #include <QWidget>
+class QToolButton;
 #include <QPixmap>
 #include <QTimer>
 #include <memory>
@@ -25,6 +26,7 @@ protected:
     void mouseMoveEvent(QMouseEvent*) override;
     void mouseReleaseEvent(QMouseEvent*) override;
 private:
+    QToolButton* closeButton_;
     void show_tooltip(const QPoint&,const QPoint&);
     void begin_scan();
     void advance_scan();

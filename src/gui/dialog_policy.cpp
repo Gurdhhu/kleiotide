@@ -32,6 +32,7 @@
 #include <QHeaderView>
 #include <QFileDialog>
 #include <QTimer>
+#include <QWindow>
 #include <memory>
 namespace kleiotide {
 namespace {
@@ -136,6 +137,15 @@ void inherit_session_palette(QWidget& widget) {
 
 class Policy final : public QObject {
   bool eventFilter(QObject *object, QEvent *event) override {
+    // QDialog::exec makes an ordinary dialog application-modal just before
+    // show. Scope it to the owning window before the platform maps it.
+    if (event->type()==QEvent::Polish || event->type()==QEvent::Show) {
+      auto* dialog=qobject_cast<QDialog*>(object);
+      if (dialog && dialog->parentWidget() && dialog->windowModality()==Qt::ApplicationModal) {
+        dialog->setWindowModality(Qt::WindowModal);
+        if (auto* handle=dialog->windowHandle()) handle->setModality(Qt::WindowModal);
+      }
+    }
     if (event->type()==QEvent::Show) {
       if (auto* widget=qobject_cast<QWidget*>(object);widget&&uses_session_palette(widget))
         inherit_session_palette(*widget);
@@ -184,7 +194,7 @@ class Policy final : public QObject {
             }
           const QMap<QString,QString> previews = {
             {"batchRenameDialog","renamePreview"},{"traceLinkDialog","traceAssignments"},
-            {"mergeDialog","mergePlacements"},{"groupImportDialog","groupImportPreview"},
+            {"groupImportDialog","groupImportPreview"},
             {"traceQualityDialog","qualityPreview"},{"distanceDialog","distanceTable"},
             {"translationDialog","translationPreviewTable"}};
           if(previews.contains(dialog->objectName())){
@@ -238,8 +248,8 @@ class Policy final : public QObject {
             }else{
               dialog->setMinimumSize(0,0);
               dialog->setMaximumSize(area.size());
-              const int width=std::min(area.width(),search?680:merge?900:dialog->width());
-              const int height=std::min(area.height(),search?620:merge?690:dialog->height());
+              const int width=std::min(area.width(),search?1140:merge?1120:dialog->width());
+              const int height=std::min(area.height(),search?620:merge?800:dialog->height());
               dialog->resize(width,height);
             }
             const auto size=dialog->frameGeometry().size();

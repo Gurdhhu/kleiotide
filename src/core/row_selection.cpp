@@ -15,6 +15,9 @@ unsigned bases(char c){
     for(unsigned i=0;i<4;++i)if(votes[i])result|=1u<<i;
     return result;
 }
+bool agrees(char a,char b,bool compatible){
+    return a==b || (compatible && (bases(a)&bases(b)));
+}
 struct Pattern {
     std::string text;
     std::vector<std::size_t> prefix;
@@ -58,10 +61,14 @@ struct Query {
     }
     Query(std::string_view text,MotifOptions opts):options(opts),forward(prepare(text,opts.ignoreGaps),opts.compatibleIupac){
         if(!options.reverseComplement)return;
-        auto rc=forward.text;std::reverse(rc.begin(),rc.end());
+        auto rc=reverse_query(forward.text);
+        if(rc!=forward.text)reverse.emplace(std::move(rc),opts.compatibleIupac);
+    }
+    static std::string reverse_query(std::string rc) {
+        std::reverse(rc.begin(),rc.end());
         const bool rna=rc.find('U')!=std::string::npos&&rc.find('T')==std::string::npos;
         for(auto& c:rc)c=rna&&c=='A'?'U':trace_complement(c);
-        if(rc!=forward.text)reverse.emplace(std::move(rc),opts.compatibleIupac);
+        return rc;
     }
     void scan(const Sequence& row,const std::function<bool(MotifMatch)>& visit,const std::function<bool()>& cancelled={},std::size_t firstColumn=0,std::size_t lastColumn=std::string::npos)const{
         if(row.kind!=RowKind::Nucleotide)return;
@@ -75,7 +82,7 @@ struct Query {
             std::size_t mismatches=0;
             for (std::size_t i=0;i<window.size();++i) {
                 const auto a=pattern.text[i],b=window[(begin+i)%window.size()];
-                if (a==b || (options.compatibleIupac && (bases(a)&bases(b)))) continue;
+                if (agrees(a,b,options.compatibleIupac)) continue;
                 if (++mismatches>options.mismatches) return false;
             }
             return true;
@@ -110,6 +117,16 @@ struct Query {
         std::optional<MotifMatch> hit;scan(row,[&](auto match){hit=match;return false;});return hit;
     }
 };
+}
+std::size_t motif_mismatches(std::string_view aligned,std::string_view query,MotifOptions options,bool reversed) {
+    auto pattern=Query::prepare(query,options.ignoreGaps);
+    if(reversed)pattern=Query::reverse_query(std::move(pattern));
+    std::size_t i=0, count=0;
+    for(char c:aligned){
+        if(options.ignoreGaps && is_gap(c))continue;
+        if(!agrees(pattern.at(i++),upper(c),options.compatibleIupac))++count;
+    }
+    return count;
 }
 std::optional<MotifMatch> find_motif(const Sequence& row,std::string_view text,MotifOptions options){return Query(text,options).find(row);}
 void scan_motifs(const Document& document,std::string_view text,MotifOptions options,const std::function<void(MotifHit)>& visit,

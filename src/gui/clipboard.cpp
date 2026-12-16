@@ -1,3 +1,4 @@
+#include "gui/sequence_clipboard.hpp"
 #include "gui/main_window.hpp"
 #include "gui/app_settings.hpp"
 #include "gui/alignment_view.hpp"
@@ -21,13 +22,23 @@ constexpr auto sequencesMime="application/x-kleiotide-sequences";
 constexpr auto residuesMime="application/x-kleiotide-residues";
 constexpr qsizetype clipboardLimit=256*1024*1024;
 }
+void copy_sequence_alignment(const Document& alignment,const QString& fasta) {
+    std::ostringstream binary(std::ios::binary);
+    write_session(binary,alignment);
+    const auto bytes=binary.str();
+    if(bytes.size()>static_cast<std::size_t>(clipboardLimit))
+        throw std::runtime_error("Sequence clipboard exceeds 256 MiB. Select fewer sequences.");
+    auto* mime=new QMimeData;
+    mime->setText(fasta);
+    mime->setData(sequencesMime,QByteArray::fromStdString(bytes));
+    QApplication::clipboard()->setMimeData(mime);
+}
 void MainWindow::copy_selected(bool fasta){
     if(busy_)return;
     const auto ids=view_->selected_ids();if(ids.empty()){statusBar()->showMessage("Select sequence names first.",5000);return;}
     try{std::ostringstream out;for(auto id:ids){const auto& row=document_->sequence(id);if(fasta)write_fasta_record(out,row.name,row.symbols.text());else out<<row.name<<'\n';}
         if(!fasta){QApplication::clipboard()->setText(QString::fromUtf8(out.str().c_str()));return;}
-        auto part=document_->subset(ids);std::ostringstream binary(std::ios::binary);write_session(binary,part);auto bytes=binary.str();if(bytes.size()>static_cast<std::size_t>(clipboardLimit))throw std::runtime_error("Sequence clipboard exceeds 256 MiB. Select fewer sequences.");
-        auto* mime=new QMimeData;mime->setText(QString::fromUtf8(out.str().c_str()));mime->setData(sequencesMime,QByteArray::fromStdString(bytes));QApplication::clipboard()->setMimeData(mime);
+        copy_sequence_alignment(document_->subset(ids),QString::fromStdString(out.str()));
         statusBar()->showMessage(QString("Copied %1 sequences with types, groups and trace links").arg(ids.size()),5000);
     }catch(const std::exception& e){QMessageBox::warning(this,"Copy sequences",QString::fromUtf8(e.what()));}
 }
@@ -36,8 +47,9 @@ void MainWindow::cut_selected(){
     const auto ids=view_->selected_ids();
     if(!ids.empty()){
         // Build and publish a complete validated payload before deleting rows.
-        try{auto part=document_->subset(ids);std::ostringstream plain,binary(std::ios::binary);write_fasta(plain,part);write_session(binary,part);const auto bytes=binary.str();if(bytes.size()>static_cast<std::size_t>(clipboardLimit))throw std::runtime_error("Sequence clipboard exceeds 256 MiB. Select fewer sequences.");
-            auto* mime=new QMimeData;mime->setText(QString::fromUtf8(plain.str().c_str()));mime->setData(sequencesMime,QByteArray::fromStdString(bytes));QApplication::clipboard()->setMimeData(mime);
+        try{auto part=document_->subset(ids);std::ostringstream plain;
+            write_fasta(plain,part);
+            copy_sequence_alignment(part,QString::fromStdString(plain.str()));
             document_->erase_rows(ids);view_->refresh();update_state();
         }catch(const std::exception& e){QMessageBox::warning(this,"Cut sequences",QString::fromUtf8(e.what()));}return;
     }

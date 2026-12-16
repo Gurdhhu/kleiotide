@@ -13,7 +13,7 @@ consensus has no fabricated single-read trace or measured consensus Q values.
 
 ## Preview and case
 
-The result banner distinguishes complete results (green), partial results (amber) and failure (red). Rules start collapsed and the preview recalculates after a short delay. Only the reads-to-contig alignment is shown: unresolved consensus conflicts are red; conflicts resolved by Q are bright yellow. Only the merged result has a colored name background. Drag the names/residues divider to widen names; the pinned column number has an opaque padded background.
+The result banner distinguishes complete results (green), partial results (amber) and failure (red). Rules start collapsed and the preview recalculates after a short delay. The preview colors letters with the active nucleotide palette. Red marks consensus conflicts and yellow marks conflicts resolved by quality. Only the merged result has a colored name background. Drag the names/residues divider to widen names; the pinned column number has an opaque padded background.
 
 An informative position contributed by one read retains that read's case,
 including in extensions and contained-read flanks. Positions with two or more
@@ -21,7 +21,15 @@ informative calls use uppercase consensus. N/? do not force a flank uppercase.
 A lone lowercase n is retained as n; other unknown-only positions become N.
 U/u is normalized to T/t. Source case is never changed by preview or Merge.
 
-The alignment preview shows contributing reads in final contig coordinates with scrolling. Blank exterior flanks do not create conflicts. The placements table has resizable columns and horizontal scrolling. Copy table copies the visible placements; Copy reads-to-contig alignment as FASTA copies the alignment separately. Footers remain reachable on smaller screens.
+The alignment preview shows contributing reads in final contig coordinates with scrolling. Blank exterior flanks do not create conflicts. The aligned preview marks partition boundaries. **Find overlap and merge** also lists each source read’s placement or exclusion reason.
+
+Click a conflict row to reveal the corresponding column, or click a conflicting column to locate its row. The blue marker follows your selection. Inspect **State counts** and choose a **Consensus** value from the dropdown. You can restore the suggestion, choose a source symbol including an observed gap, or choose N. When quality favors C over T you can still choose Y, the combined IUPAC symbol. Apply, Save FASTA and Copy use the reviewed result. Changing the calculation settings or recalculating the preview resets manual choices.
+
+When contributing reads have linked traces, the pane beside the conflicts shows the original signal at the selected site. The dashed line marks the site. Its position is estimated for an internal gap or an unanchored call. Each trace uses its own vertical scale. The displayed Q belongs to the original call when available. Scroll this pane to see additional reads.
+
+Use **Copy table** directly below the conflicts to copy the current consensus choices and counts. In **Find overlap and merge**, **Result contig** chooses the component to review. The source placement table has a separate **Copy table** button and displays up to five rows before scrolling.
+
+**Copy reads-to-contig alignment as FASTA** places plain FASTA and, for partitioned reads, a Kleiotide copy with the partition layout on the clipboard. Use **File → New alignment from clipboard** to retain the partitions. External text editors receive plain FASTA.
 
 ## Merge selected sequences
 

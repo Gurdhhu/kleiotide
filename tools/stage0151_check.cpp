@@ -1,3 +1,4 @@
+#include "test_preferences.hpp"
 #include "gui/main_window.hpp"
 #include "gui/alignment_view.hpp"
 #include "gui/motif_navigator.hpp"
@@ -24,7 +25,7 @@ QAction* action(MainWindow& w,const char* id){auto* a=w.findChild<QAction*>(id);
 void click(MainWindow& w,const char* id){auto* button=w.findChild<QPushButton*>(id);require(button&&button->isEnabled(),"Enabled search button");button->click();auto* v=dynamic_cast<AlignmentView*>(w.centralWidget());wait([&]{return v->isEnabled();});}
 void selected(AlignmentView& v,SequenceId id,std::size_t start,std::size_t width){require(v.fragment()&&v.fragment()->ids==std::vector<SequenceId>{id}&&v.fragment()->start==start&&v.fragment()->width==width,"Current search hit automatically selected");}
 }
-int main(int argc,char** argv){QApplication app(argc,argv);try{QTemporaryDir dir;const auto path=dir.filePath("all_hits.kleio");Document d;d.load({{"forward","AAGAAG"},{"reverse","CTT"},{"palindrome","ATAT"},{"mask","AAG",RowKind::Mask},{"gapped","A-~AG"},{"unknown","NnNN"},{"mixed","NAN"}});
+int main(int argc,char** argv){QApplication app(argc,argv);try{kleiotide::TestPreferences preferences;QTemporaryDir dir;const auto path=dir.filePath("all_hits.kleio");Document d;d.load({{"forward","AAGAAG"},{"reverse","CTT"},{"palindrome","ATAT"},{"mask","AAG",RowKind::Mask},{"gapped","A-~AG"},{"unknown","NnNN"},{"mixed","NAN"}});
     {std::ofstream out(path.toStdString(),std::ios::binary);write_session(out,d,"{\"version\":1}");}
     MainWindow w;w.resize(1280,850);w.show();w.open_path(path);auto* v=dynamic_cast<AlignmentView*>(w.centralWidget());wait([&]{return v->isEnabled();});const auto state=w.current_document().state_id();
     action(w,"findMotif")->trigger();auto* panel=dynamic_cast<MotifNavigator*>(w.findChild<QWidget*>("motifNavigator"));auto* query=w.findChild<QLineEdit*>("motifQuery");auto* counts=w.findChild<QLabel*>("motifCounts");auto* message=w.findChild<QLabel*>("motifResult");auto* regex=w.findChild<QCheckBox*>("motifRegex");auto* reverse=w.findChild<QCheckBox*>("motifReverse");

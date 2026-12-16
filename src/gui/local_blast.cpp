@@ -1,5 +1,6 @@
 #include "gui/tool_discovery.hpp"
 #include "gui/local_blast.hpp"
+#include "gui/blast_widgets.hpp"
 #include "gui/search_status.hpp"
 #include "core/fasta.hpp"
 #include "core/session.hpp"
@@ -494,6 +495,7 @@ public:
     task = combo("localBlastTask", "Task", {});
     auto *taskForm = form;
     auto *scoring = section("Scoring and sequence interpretation");
+    fields->removeWidget(scoring->parentWidget());
     form = scoring;
     word = integer("localBlastWord", "Word size (0 = task default)", 0, 256, 0);
     word->setSpecialValueText("Task default");
@@ -545,12 +547,14 @@ public:
     mask = new QCheckBox("Low-complexity filtering");
     soft = new QCheckBox("Mask during seed lookup only");
     soft->setChecked(true);
-    form->addRow(mask);
-    form->addRow(soft);
+    scoring->addRow(mask);
+    scoring->addRow(soft);
     threads = integer("localBlastThreads", "CPU threads", 1, 256,
                       preferences.localBlastThreads);
     minutes = integer("localBlastMinutes", "Maximum running time (min)", 1,
                       1440, preferences.localBlastMinutes);
+    fields->addWidget(advanced_blast(scoring->parentWidget()));
+    fields->addWidget(scoring->parentWidget());
     fields->addStretch();
     auto *results = new QWidget;
     auto *resultLayout = new QVBoxLayout(results);
@@ -562,6 +566,7 @@ public:
     resultLayout->addWidget(note);
     table = new QTableView;
     table->setObjectName("localBlastResults");
+    table->setItemDelegateForColumn(5,new BlastGraphicDelegate(table));
     table->setModel(&model);
     table->setSortingEnabled(true);
     table->setWordWrap(false);
@@ -933,15 +938,20 @@ public:
     }
   }
   void refresh() {
-    rows = blast_table(queries, hits, options);
+    std::vector<BlastGraphic> graphics;
+    rows = blast_table(queries, hits, options,&graphics);
     model.clear();
-    model.setHorizontalHeaderLabels(blast_columns(true));
-    for (int c = 0; c < 15; ++c)
+    auto headers=blast_columns(true);
+    headers.insert(5,"Graphic summary");
+    model.setHorizontalHeaderLabels(headers);
+    for (int c = 0; c < headers.size(); ++c)
       table->setColumnWidth(c, c == 1             ? 180
                                : c == 4           ? 240
                                : c == 3 || c == 5 ? 125
                                                   : 110);
     table->setSortingEnabled(false);
+    table->setColumnWidth(5,175);
+    std::size_t rowIndex=0;
     for (const auto &row : rows) {
       QList<QStandardItem *> items;
       for (int c = 0; c < row.size(); ++c) {
@@ -953,6 +963,11 @@ public:
         item->setData(row[c], Qt::ToolTipRole);
         items << item;
       }
+      auto* graphic=new QStandardItem;
+      graphic->setData(QVariant::fromValue(graphics[rowIndex]),BlastGraphicDelegate::role);
+      graphic->setData(BlastGraphicDelegate::description(graphics[rowIndex]),Qt::ToolTipRole);
+      ++rowIndex;
+      items.insert(5,graphic);
       model.appendRow(items);
     }
     table->setSortingEnabled(true);

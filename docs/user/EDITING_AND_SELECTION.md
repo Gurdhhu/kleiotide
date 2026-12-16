@@ -21,6 +21,8 @@ Sequence → Select offers groups, representatives, molecule types, traces, all/
 Find motif, Find next motif and Find previous motif remain together in their own Edit section. In the motif bar, **Find** starts at the first match after you change the motif, search options or alignment. Press **Find** again to advance through the same matches. **Previous** steps back through them. Check **Limit to selected sequences** to search only the selected names. It is unchecked when you open a new window. Literal and regular-expression searches stay within each partition. For a literal motif, set **Mismatches allowed** to include matches with that many substitutions. When **Ignore gaps** is on, gaps do not count as motif positions.
 
 
+The dropdown recalls up to 15 different queries from completed searches, most recent first. Open **Hit list…** below **Find** and click a row to select its span in the alignment. The table shows the sequence in alignment orientation, including internal gaps. Column numbers start at 1. For a match on both strands, two different mismatch counts appear in forward / reverse order. Regex matches show N/A. Use **Copy to clipboard** or **Save as…** for the search settings and all hits in XLSX, TSV or CSV.
+
 ## Gap controls
 
-**Lock all gaps** and **Unlock all gaps** apply to the current alignment once. You can still change individual gap locks afterwards. Turn on **Move downstream sequence as a locked block** to preserve the spacing from the start of the selected block to the end of the sequence or active partition while sliding it.
+The separate **Lock all gaps** and **Unlock all gaps** toolbar buttons apply to the current alignment once. You can still change individual gap locks afterwards. Turn on **Move downstream sequence as a locked block** to preserve the spacing from the start of the selected block to the end of the sequence or active partition while sliding it.

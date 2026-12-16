@@ -482,8 +482,18 @@ private:
 void MainWindow::call_double_peaks() {
     if (busy_ || !traces_->has_traces()) return;
     const auto selected = view_->selected_ids();
-    const bool changed=apply_trace_processing("Choose double-peak partitions",selected,[&](auto source,const auto& scope) {
+    const bool changed=apply_trace_processing("Choose double-peak partitions",selected,[&](auto source,const auto& scope,const QString& partition) {
         DoublePeakDialog dialog(source,scope,view_->residue_palette(),view_->custom_residue_colors(),this);
+        if (!partition.isEmpty()) {
+            dialog.setWindowTitle("Double peak calling — "+partition);
+            auto* heading=new QLabel("Partition: "+partition,&dialog);
+            heading->setTextFormat(Qt::PlainText);
+            heading->setWordWrap(true);
+            auto font=heading->font();
+            font.setBold(true);
+            heading->setFont(font);
+            static_cast<QVBoxLayout*>(dialog.layout())->insertWidget(0,heading);
+        }
         dialog.exec();
         return dialog.changed;
     });

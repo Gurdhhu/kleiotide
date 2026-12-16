@@ -23,6 +23,8 @@
 #include <QSpinBox>
 #include <QTableView>
 #include <QTimer>
+#include <QWindow>
+#include <QToolButton>
 
 #include <iostream>
 #include <sstream>
@@ -134,6 +136,71 @@ int main(int argc, char** argv) {
         require(command->isEnabled(), "Command is available after loading a linked trace");
         auto* view = dynamic_cast<AlignmentView*>(window.centralWidget());
         require(view, "Alignment view");
+        view->navigate_to_cell(1,0);
+        child<QPushButton>(window,"nextDoublePeak")->click();
+        require(view->fragment() && view->fragment()->start==2 && view->fragment()->width==1,
+                "Next double peak selects a triple-peak cell");
+        child<QPushButton>(window,"previousDoublePeak")->click();
+        require(view->fragment()->start==0,"Previous double peak selects the first call");
+        child<QPushButton>(window,"previousDoublePeak")->click();
+        require(view->fragment()->start==5,"Previous double peak wraps to an edited call");
+        // Observe actual modality at the QWindow boundary, including the
+        // platform's block notifications for another visible document.
+        struct BlockObserver : QObject {
+            bool blocked=false;
+            bool eventFilter(QObject*,QEvent* event) override {
+                if(event->type()==QEvent::WindowBlocked)blocked=true;
+                return false;
+            }
+        } owner, sibling;
+        MainWindow other;
+        other.show();
+        window.windowHandle()->installEventFilter(&owner);
+        other.windowHandle()->installEventFilter(&sibling);
+        bool modal=false,initial=false,remembered=false;
+        QTimer::singleShot(0,[&]{
+            auto* dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if(!dialog)return;
+            modal=dialog->windowHandle()->modality()==Qt::WindowModal;
+            auto* exclude=dialog->findChild<QCheckBox*>();
+            auto fields=dialog->findChildren<QSpinBox*>();
+            initial=exclude && !exclude->isChecked() && fields.size()==2 &&
+                    fields[0]->value()==60 && fields[1]->value()==20;
+            if(initial) {
+                exclude->setChecked(true);
+                fields[0]->setValue(59);
+                fields[1]->setValue(21);
+            }
+            dialog->accept();
+        });
+        child<QPushButton>(window,"peakNavigationSettings")->click();
+        require(modal && owner.blocked && !sibling.blocked,"A dialog blocks only its own session");
+        require(initial,"Default navigation settings include hand edits");
+        QTimer::singleShot(0,[&]{
+            auto* dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if(!dialog)return;
+            auto* exclude=dialog->findChild<QCheckBox*>();
+            auto fields=dialog->findChildren<QSpinBox*>();
+            remembered=exclude && exclude->isChecked() && fields.size()==2 &&
+                       fields[0]->value()==59 && fields[1]->value()==21;
+            if(exclude)exclude->setChecked(false);
+            dialog->reject();
+        });
+        child<QPushButton>(other,"peakNavigationSettings")->click();
+        require(remembered,"User navigation preferences are shared with an open session");
+        other.close();
+        for(const auto& [button,action]:{std::pair{"traceClose","chromatogramView"},
+                std::pair{"overviewClose","alignmentOverviewView"},std::pair{"translationClose","translationToggle"}}) {
+            auto* toggle=child<QAction>(window,action);
+            if(!toggle->isChecked())toggle->trigger();
+            child<QToolButton>(window,button)->click();
+            require(!toggle->isChecked(),"Panel close updates the matching action");
+            toggle->trigger();
+        }
+        child<QAction>(window,"translationToggle")->trigger();
+        view->navigate_to_cell(1,0);
+        child<QPushButton>(window,"previousDoublePeak")->click();
+        require(view->fragment()->start==2,"Cancelled changes leave manual-call exclusion in effect");
         view->select_ids({1});
         inspect_menu(*qobject_cast<QMenu*>(command->parent()));
 

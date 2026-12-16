@@ -18,6 +18,7 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QTableWidget>
+#include <QMimeData>
 #include <QDialog>
 #include <QElapsedTimer>
 #include <QLabel>
@@ -61,9 +62,57 @@ int main(int argc,char** argv){QApplication::setAttribute(Qt::AA_DontUseNativeDi
     workflow(window,"findOverlapAndMerge",[&](QDialog& d){auto* preview=child<QPushButton>(d,"mergePreview");auto* apply=child<QPushButton>(d,"mergeApply");if(stage==0&&preview->isEnabled()){need(!apply->isEnabled(),"Minimum 20 rejects short example");child<QSpinBox>(d,"mergeMinimumOverlap")->setValue(4);preview->click();stage=1;}else if(stage==1&&apply->isEnabled()){need(consensus_preview(d)=="AGATACACAGATATAG","Chained exact preview");need(!child<QCheckBox>(d,"mergeQuality")->isEnabled(),"Exact mode never relaxes using Q");if(argc>1){d.layout()->activate();need(d.grab().save(QString::fromLocal8Bit(argv[1])+"/merge_overlap.png"),"Overlap screenshot");}apply->click();return true;}return false;});
     need(window.current_document().rows().back().symbols.text()=="AGATACACAGATATAG","Exact result starts in column one");standard(QKeySequence::Undo)->trigger();
     view->select_ids({8,9});stage=0;
-    workflow(window,"mergeSelectedSequences",[&](QDialog& d){auto* preview=child<QPushButton>(d,"mergePreview");auto* apply=child<QPushButton>(d,"mergeApply");if(stage==0&&apply->isEnabled()){need(consensus_preview(d)=="RYRY","Default IUPAC preview");need(child<QCheckBox>(d,"mergeQuality")->isEnabled(),"All traces enable Q");child<QCheckBox>(d,"mergeQuality")->setChecked(true);child<QSpinBox>(d,"mergeQualityMargin")->setValue(5);need(!apply->isEnabled(),"Setting change invalidates preview");preview->click();stage=1;}else if(stage==1&&apply->isEnabled()){need(consensus_preview(d)=="AYGY"&&child<QLabel>(d,"mergeStatus")->text().contains("2 resolved by Q"),"Q preview and resolved count");child<QLineEdit>(d,"mergeName")->clear();need(!apply->isEnabled(),"Empty title disables Apply");child<QLineEdit>(d,"mergeName")->setText("quality_consensus");if(argc>1){d.layout()->activate();need(d.grab().save(QString::fromLocal8Bit(argv[1])+"/merge_quality.png"),"Quality screenshot");}apply->click();return true;}return false;});
+    workflow(window,"mergeSelectedSequences",[&](QDialog& d){auto* preview=child<QPushButton>(d,"mergePreview");auto* apply=child<QPushButton>(d,"mergeApply");if(stage==0&&apply->isEnabled()){need(consensus_preview(d)=="RYRY","Default IUPAC preview");need(child<QCheckBox>(d,"mergeQuality")->isEnabled(),"All traces enable Q");child<QCheckBox>(d,"mergeQuality")->setChecked(true);child<QSpinBox>(d,"mergeQualityMargin")->setValue(5);need(!apply->isEnabled(),"Setting change invalidates preview");preview->click();stage=1;}else if(stage==1&&apply->isEnabled()){need(consensus_preview(d)=="AYGY"&&child<QLabel>(d,"mergeStatus")->text().contains("2 resolved by Q"),"Q preview and resolved count");
+        auto* conflicts=child<QTableView>(d,"mergeConflicts");
+        const auto choices=conflicts->model()->index(0,2).data(Qt::UserRole).toStringList();
+        need(choices.front()=="A" && choices.contains("R"),"Retain the IUPAC union after Q resolution");
+        need(!child<QComboBox>(d,"mergeContigChoice")->isVisible(),"Aligned merges hide the contig chooser");
+        need(child<QAbstractScrollArea>(d,"mergeTraces")->isVisible(),"Linked traces beside conflicts");
+        child<QPushButton>(d,"mergeCopyConflicts")->click();
+        need(QApplication::clipboard()->text().contains("State counts"),"Copy conflict table");
+        child<QLineEdit>(d,"mergeName")->clear();need(!apply->isEnabled(),"Empty title disables Apply");child<QLineEdit>(d,"mergeName")->setText("quality_consensus");if(argc>1){d.layout()->activate();need(d.grab().save(QString::fromLocal8Bit(argv[1])+"/merge_quality.png"),"Quality screenshot");}apply->click();return true;}return false;});
     need(window.current_document().rows().back().symbols.text()=="AYGY"&&window.current_document().sequence(8).trace==trace,"Q result retains source evidence");standard(QKeySequence::Undo)->trigger();
     view->select_ids({1,2});workflow(window,"mergeSelectedSequences",[&](QDialog& d){if(!child<QPushButton>(d,"mergeApply")->isEnabled())return false;d.reject();return true;});need(window.current_document().state_id()==before,"Cancel does not mutate source");
+
+    Document linked;
+    linked.load({traced("one","ACGTAC",{35,34,33,32,31,30}),{"two","ATGT-C"}});
+    linked.split_partition(3,"left","right");
+    const auto linkedPath=directory.filePath("partitioned.kleio");
+    {std::ofstream out(linkedPath.toStdString(),std::ios::binary);write_session(out,linked);}
+    MainWindow partitionWindow;
+    partitionWindow.show();
+    partitionWindow.open_path(linkedPath);
+    auto* splitView=dynamic_cast<AlignmentView*>(partitionWindow.centralWidget());
+    until(app,[&]{return splitView->isEnabled()&&partitionWindow.current_document().rows().size()==2;});
+    splitView->select_ids({1,2});
+    workflow(partitionWindow,"mergeSelectedSequences",[&](QDialog& d){
+        if(!child<QPushButton>(d,"mergeApply")->isEnabled())return false;
+        auto* table=child<QTableView>(d,"mergeConflicts");
+        auto* conflicts=table->model();
+        need(conflicts->rowCount()==2 && conflicts->index(1,0).data()=="right","Partition names in conflict table");
+        table->setCurrentIndex(conflicts->index(1,0));
+        need(child<QAbstractScrollArea>(d,"mergeTraces")->isVisible(),"Trace beside second partition");
+        need(conflicts->index(0,3).data().toString().contains("C × 1"),"Conflict counts");
+        const auto choice=conflicts->index(0,2);
+        table->setCurrentIndex(choice);
+        table->clicked(choice);
+        auto* editor=table->findChild<QComboBox*>();
+        need(editor && editor->findData("N")>=0,"Open the editable consensus dropdown");
+        editor->setCurrentIndex(editor->findData("N"));
+        editor->hidePopup();
+        editor->activated(editor->currentIndex());
+        need(choice.data()=="N" && conflicts->setData(conflicts->index(1,2),"-"),
+             "Choose N and a gap in the conflict model");
+        need(consensus_preview(d)=="ANGT-C","Copy uses manual resolutions");
+        const auto bytes=QApplication::clipboard()->mimeData()->data("application/x-kleiotide-sequences");
+        std::istringstream input(bytes.toStdString());
+        const auto restored=read_session(input);
+        need(restored.document.partitions()==linked.partitions() && restored.document.rows().size()==3,
+             "Copied consensus and reads retain partitions");
+        child<QPushButton>(d,"mergeApply")->click();
+        return true;
+    });
+    need(partitionWindow.current_document().rows().back().symbols.text()=="ANGT-C","Apply honors manual consensus");
 
     // Refined menu structure and tolerant/partial workflows.
     auto* menu=qobject_cast<QMenu*>(child<QAction>(window,"setSequenceType")->parent());need(menu,"Sequence menu owner");const auto actions=menu->actions();
@@ -81,7 +130,14 @@ int main(int argc,char** argv){QApplication::setAttribute(Qt::AA_DontUseNativeDi
     refinedView->select_ids({1,3});stage=0;
     workflow(refined,"findOverlapAndMerge",[&](QDialog& d){auto* preview=child<QPushButton>(d,"mergePreview");if(stage==0&&preview->isEnabled()){child<QSpinBox>(d,"mergeMinimumOverlap")->setValue(8);child<QSpinBox>(d,"mergeMaximumEdits")->setValue(1);preview->click();stage=1;}else if(stage==1&&child<QPushButton>(d,"mergeApply")->isEnabled()){need(consensus_preview(d)=="acgtACGATTAGCttaa"&&child<QLabel>(d,"mergeStatus")->text().contains("1 indel"),"Indel merge preview and count");d.reject();return true;}return false;});
     refinedView->select_ids({1,2,4});stage=0;const auto savedPath=directory.filePath("partial.fasta");QTimer picker;picker.setInterval(2);QObject::connect(&picker,&QTimer::timeout,[&]{if(auto* dialog=qobject_cast<QFileDialog*>(QApplication::activeModalWidget())){picker.stop();dialog->selectFile(savedPath);QMetaObject::invokeMethod(dialog,"accept",Qt::QueuedConnection);}});
-    workflow(refined,"findOverlapAndMerge",[&](QDialog& d){auto* preview=child<QPushButton>(d,"mergePreview");if(stage==0&&preview->isEnabled()){child<QSpinBox>(d,"mergeMinimumOverlap")->setValue(7);child<QSpinBox>(d,"mergeMaximumEdits")->setValue(1);preview->click();stage=1;}else if(stage==1&&child<QFrame>(d,"mergeNotice")->property("mergeState")=="partial"){need(child<QPushButton>(d,"mergeApply")->isEnabled()&&child<QPushButton>(d,"mergeSaveFasta")->isEnabled()&&!d.findChild<QCheckBox*>("mergeAllowPartial"),"Partial result is usable by default without opt-in");auto* table=child<QTableWidget>(d,"mergePlacements");need(table->rowCount()==3&&table->item(2,1)->text().startsWith("Excluded:"),"Excluded read identified");need(child<QFrame>(d,"mergeNotice")->property("mergeState")=="partial","Distinct partial banner");need(child<QPushButton>(d,"mergeApply")->isEnabled(),"Partial Apply enabled");if(argc>1)need(d.grab().save(QString::fromLocal8Bit(argv[1])+"/merge_partial.png"),"Partial screenshot");stage=2;picker.start();child<QPushButton>(d,"mergeSaveFasta")->click();stage=3;}else if(stage==3){std::ifstream input(savedPath.toStdString());std::string content((std::istreambuf_iterator<char>(input)),{});need(content==">left_merged\nacgtACGYTAGCttaa\n","Saved partial FASTA matches preview/name/case");d.reject();return true;}return false;});need(refined.current_document().state_id()==cleanState&&refined.current_document().rows().size()==7,"Save FASTA is read-only for source alignment");
+    workflow(refined,"findOverlapAndMerge",[&](QDialog& d){auto* preview=child<QPushButton>(d,"mergePreview");if(stage==0&&preview->isEnabled()){child<QSpinBox>(d,"mergeMinimumOverlap")->setValue(7);child<QSpinBox>(d,"mergeMaximumEdits")->setValue(1);preview->click();stage=1;}else if(stage==1&&child<QFrame>(d,"mergeNotice")->property("mergeState")=="partial"){need(child<QPushButton>(d,"mergeApply")->isEnabled()&&child<QPushButton>(d,"mergeSaveFasta")->isEnabled()&&!d.findChild<QCheckBox*>("mergeAllowPartial"),"Partial result is usable by default without opt-in");auto* table=child<QTableWidget>(d,"mergePlacements");
+        need(table->height()==table->minimumHeight() && table->height()==table->maximumHeight(),
+             "Placement height follows the row count");
+        need(table->rowViewportPosition(2)+table->rowHeight(2)<=table->viewport()->height(),
+             "Short placement tables show every row");
+        child<QPushButton>(d,"mergeCopyPlacements")->click();
+        need(QApplication::clipboard()->text().contains("Source sequence"),"Copy placements independently");
+        need(table->rowCount()==3&&table->item(2,1)->text().startsWith("Excluded:"),"Excluded read identified");need(child<QFrame>(d,"mergeNotice")->property("mergeState")=="partial","Distinct partial banner");need(child<QPushButton>(d,"mergeApply")->isEnabled(),"Partial Apply enabled");if(argc>1)need(d.grab().save(QString::fromLocal8Bit(argv[1])+"/merge_partial.png"),"Partial screenshot");stage=2;picker.start();child<QPushButton>(d,"mergeSaveFasta")->click();stage=3;}else if(stage==3){std::ifstream input(savedPath.toStdString());std::string content((std::istreambuf_iterator<char>(input)),{});need(content==">left_merged\nacgtACGYTAGCttaa\n","Saved partial FASTA matches preview/name/case");d.reject();return true;}return false;});need(refined.current_document().state_id()==cleanState&&refined.current_document().rows().size()==7,"Save FASTA is read-only for source alignment");
     refinedView->select_ids({1,5,6,7});stage=0;
     workflow(refined,"findOverlapAndMerge",[&](QDialog& d){auto* preview=child<QPushButton>(d,"mergePreview");if(stage==0&&preview->isEnabled()){child<QSpinBox>(d,"mergeMinimumOverlap")->setValue(8);preview->click();stage=1;}else if(stage==1&&child<QComboBox>(d,"mergeContigChoice")->count()==2){auto* combo=child<QComboBox>(d,"mergeContigChoice");const auto first=consensus_preview(d);combo->setCurrentIndex(1);need(consensus_preview(d)!=first&&child<QPushButton>(d,"mergeApply")->isEnabled(),"Contig selection changes preview and remains usable");child<QPushButton>(d,"mergeApply")->click();return true;}return false;});need(refined.current_document().rows().size()==8,"Chosen separate component appended");
 

@@ -783,15 +783,11 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), document_(std::ma
     auto* rewriteToggle=addSegment(editingSwitch,"rewriteToggle","Overwrite","Replace the selected single-row fragment. Arrows move the caret; Ctrl+Left/Right slides one column, Shift+Left/Right moves across adjacent open gaps.");
     auto* insertToggle=addSegment(editingSwitch,"insertToggle","Insert","Insert after one selected symbol. Drag selected residues/blocks to slide; Ctrl+Left/Right slides one column, Shift+Left/Right moves across adjacent open gaps.");rewriteToggle->setChecked(true);
     addSpacing("gapLockSpacing");
-    auto* allGaps=toolbar->addAction(view_icon(9),"Lock or unlock all gaps");
-    allGaps->setObjectName("allGapsToggle");allGaps->setCheckable(true);
-    allGaps->setToolTip("Lock or unlock all existing gaps once. You can still change any gap individually.");
-    connect(allGaps,&QAction::triggered,this,[this,changeAllGaps,allGaps](bool locked){
-        allGaps->setIcon(view_icon(locked?8:9,ResiduePalette::Classic,nullptr,darkMode_));
-        changeAllGaps(locked);
-    });
-    connect(lockAll,&QAction::triggered,this,[this,allGaps]{allGaps->setChecked(true);allGaps->setIcon(view_icon(8,ResiduePalette::Classic,nullptr,darkMode_));});
-    connect(unlockAll,&QAction::triggered,this,[this,allGaps]{allGaps->setChecked(false);allGaps->setIcon(view_icon(9,ResiduePalette::Classic,nullptr,darkMode_));});
+    lockAll->setIcon(view_icon(8));
+    unlockAll->setIcon(view_icon(9));
+    toolbar->addAction(lockAll);
+    toolbar->addAction(unlockAll);
+
     auto* rigid=toolbar->addAction(view_icon(10),"Move downstream sequence as a locked block");
     rigid->setObjectName("rigidTailToggle");rigid->setCheckable(true);
     rigid->setToolTip("Move downstream sequence as a locked block");
@@ -830,6 +826,9 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), document_(std::ma
     toolbar->addSeparator();
     auto* darkAction=toolbar->addAction(view_icon(11),"Dark mode");
     darkAction->setObjectName("darkModeToggle");darkAction->setCheckable(true);
+    view->insertAction(view->actions().first(),darkAction);
+    darkAction->setMenuRole(QAction::NoRole);
+    darkAction->setIconVisibleInMenu(true);
     darkAction->setToolTip("Toggle dark mode for Kleiotide.");
     connect(darkAction,&QAction::triggered,this,&MainWindow::apply_theme);
     toolbar->addAction(settingsAction);
@@ -916,7 +915,9 @@ void MainWindow::clear_recovered_claim(){
 void MainWindow::write_recovery(bool forced){
     // A modal editor can still own a staged Apply callback outside the main
     // action list. Checkpoint only after that nested event loop has finished.
-    if(QApplication::activeModalWidget()||(!forced&&QApplication::activePopupWidget()))return;
+    for(auto* child:findChildren<QDialog*>())
+        if(child->isVisible() && child->isModal())return;
+    if(auto* popup=QApplication::activePopupWidget();!forced && popup && isAncestorOf(popup))return;
     const auto retryAfter=std::max<qint64>(15000,qint64(AppSettings::instance().values().recoverySeconds)*1000);
     if(busy_||(!forced&&recoveryAttempt_.isValid()&&recoveryAttempt_.elapsed()<retryAfter))return;
     if(document_->state_id()==savedState_){if(forced)statusBar()->showMessage("There are no unsaved document changes to checkpoint.",5000);return;}
@@ -1014,8 +1015,8 @@ void MainWindow::apply_theme(bool dark) {
     const auto icon=[dark](int kind){return view_icon(kind,ResiduePalette::Classic,nullptr,dark);};
     auto* theme=findChild<QAction*>("darkModeToggle");
     theme->setChecked(dark);theme->setIcon(icon(11));
-    auto* gapLock=findChild<QAction*>("allGapsToggle");
-    gapLock->setIcon(icon(gapLock->isChecked()?8:9));
+    findChild<QAction*>("lockAllGaps")->setIcon(icon(8));
+    findChild<QAction*>("unlockAllGaps")->setIcon(icon(9));
     findChild<QAction*>("rigidTailToggle")->setIcon(icon(10));
     findChild<QAction*>("appSettingsAction")->setIcon(icon(7));
     findChild<QAction*>("residueDisplay.monochrome")->setIcon(icon(3));
@@ -1130,7 +1131,7 @@ void MainWindow::update_selection_state() {
         const bool canMerge=selected.size()>1&&std::all_of(selected.begin(),selected.end(),[this](SequenceId id){const auto* row=document_->find_sequence(id);return row&&row->kind==RowKind::Nucleotide;});
         enable("mergeSelectedSequences",canMerge);
         enable("findOverlapAndMerge",canMerge&&document_->partitions().empty());
-        for (const auto* id:{"lockAllGaps","unlockAllGaps","allGapsToggle","rigidTailToggle"})
+        for (const auto* id:{"lockAllGaps","unlockAllGaps","rigidTailToggle"})
             enable(id,edit&&!document_->rows().empty());
         enable("deleteEmptySequences",!document_->rows().empty());
         enable("managePartitions",document_->columns()>1 || !document_->partitions().empty());
@@ -1197,7 +1198,7 @@ void MainWindow::set_busy(bool busy, const QString& text) {
     if(motif_)motif_->set_available(!busy);
     if(translation_)translation_->set_available(!busy);
     for (auto* a : mutatingActions_) a->setEnabled(!busy);
-    for (const auto* id:{"allGapsToggle","rigidTailToggle"})
+    for (const auto* id:{"lockAllGaps","unlockAllGaps","rigidTailToggle"})
         if (auto* control=findChild<QAction*>(id)) control->setEnabled(!busy && view_->mode()!=AlignmentView::Mode::View);
     for(const auto* id:{"editViewSwitch","rewriteInsertSwitch","rightClickMode"})if(auto* control=findChild<QWidget*>(id))control->setEnabled(!busy);
     if (busy) statusBar()->showMessage(text); else {apply_operational_preferences();update_state();}

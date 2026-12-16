@@ -156,11 +156,11 @@ bool MainWindow::apply_trace_operation(const QString& title,
 }
 
 bool MainWindow::apply_trace_processing(const QString& title,const std::vector<SequenceId>& selected,
-        const std::function<bool(std::shared_ptr<Document>,const std::vector<SequenceId>&)>& operation) {
-    return apply_trace_operation(title,[&](std::shared_ptr<Document> source,const QString&) {
+        const std::function<bool(std::shared_ptr<Document>,const std::vector<SequenceId>&,const QString&)>& operation) {
+    return apply_trace_operation(title,[&](std::shared_ptr<Document> source,const QString& partition) {
         if (std::none_of(source->rows().begin(),source->rows().end(),
                          [](const auto& row){return !row.traceSpans.empty();}))
-            return operation(source,selected);
+            return operation(source,selected,partition);
         std::vector<Record> records;
         std::vector<SequenceId> ids,scope;
         std::unordered_map<SequenceId,std::vector<SequenceId>> virtualIds;
@@ -185,7 +185,7 @@ bool MainWindow::apply_trace_processing(const QString& title,const std::vector<S
         }
         auto working=std::make_shared<Document>();
         working->restore_session(std::move(records),ids,next,source->groups(),source->next_group_id());
-        if (!operation(working,scope)) return false;
+        if (!operation(working,scope,partition)) return false;
         records.clear();ids.clear();
         for (const auto& row : source->rows()) {
             Record record{row.name,row.symbols.text(),row.kind,row.trace,row.representation,

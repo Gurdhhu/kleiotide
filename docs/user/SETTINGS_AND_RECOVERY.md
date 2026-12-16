@@ -1,5 +1,7 @@
 # Settings and recovery
 
+A dialog waits for your response in the session that opened it. You can continue working in another session. Use × to close the trace viewer, overview or translation panel and its toolbar control to reopen it.
+
 ## File → Settings
 
 OK saves preferences and closes; Apply saves without closing. Cancel abandons
@@ -28,7 +30,7 @@ Files: default FASTA import type initializes new windows. The per-window FASTA i
 
 Open, save, export, import, executable-browse and folder dialogs share the last accepted folder across windows and future launches. Suggested filenames are retained. Cancelled navigation leaves this preference unchanged. An unavailable remembered folder falls back to the supplied suggestion or the usual documents/home location. This navigation preference is separate from resettable Settings defaults and is not saved in portable sessions.
 
-BLAST Resume job always starts in the default saved-jobs folder and does not change the ordinary remembered folder. Automatic recovery checkpoints and automatic BLAST job persistence likewise do not change it.
+BLAST → Recent BLAST searches → Open job from file always starts in the default saved-jobs folder and does not change the ordinary remembered folder. Automatic recovery checkpoints and automatic BLAST job persistence likewise do not change it.
 
 MAFFT: default launcher path and Automatic (safe) or an explicit thread count.
 Browse selects a launcher; Test a small alignment actually runs two short

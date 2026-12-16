@@ -240,7 +240,7 @@ int main(int argc, char **argv) {
             auto text = child<QLabel>(*d, "localBlastStatus")->text();
             need(text.startsWith("Complete:"), qPrintable(text));
             auto *table = child<QTableView>(*d, "localBlastResults");
-            need(table->model()->columnCount() == 15 &&
+            need(table->model()->columnCount() == 16 &&
                      table->model()->rowCount() > 0,
                  "Local result metrics and real hits");
             need(table->model()->index(0, 4).data().toString() ==

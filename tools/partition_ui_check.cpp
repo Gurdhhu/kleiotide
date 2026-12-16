@@ -105,6 +105,9 @@ int main(int argc,char** argv) {
               index("appSettingsAction")>index("residueDisplay.backgrounds"),"Editing toolbar order");
         check(!child<QAction>(&window,"appSettingsAction")->icon().isNull() &&
               !child<QCheckBox>(&window,"motifScope")->isChecked(),"Settings icon and default whole-alignment motif scope");
+        check(index("lockAllGaps")>=0 && index("unlockAllGaps")==index("lockAllGaps")+1 &&
+              !child<QAction>(&window,"lockAllGaps")->isCheckable() &&
+              !child<QAction>(&window,"unlockAllGaps")->isCheckable(),"Separate one-shot gap actions");
         QString failure;
         QTimer::singleShot(0,&window,[&] {
             auto* dialog=dynamic_cast<QDialog*>(QApplication::activeModalWidget());
@@ -112,14 +115,14 @@ int main(int argc,char** argv) {
             try {
                 auto* list=child<QListWidget>(dialog,"inputAlignments");
                 auto* open=child<QPushButton>(dialog,"openConcatenatedAlignment");
-                auto* grid=child<QTableWidget>(dialog,"sampleOccupancy");
+                auto* grid=child<QTableView>(dialog,"sampleOccupancy");
                 auto* includeCurrent=child<QCheckBox>(dialog,"includeCurrentAlignment");
                 check(!includeCurrent->isChecked()&&!includeCurrent->isEnabled(),"Empty sessions are excluded by default");
                 drop_files(list,{its});
                 check(list->count()==1 && !open->isEnabled(),"First drop alone cannot create an alignment");
                 drop_files(list,{lsu});
                 until([&]{return open->isEnabled();});
-                check(list->count()==2 && grid->rowCount()==4,"Second drop updates exact-name matching");
+                check(list->count()==2 && grid->model()->rowCount()==4,"Second drop updates exact-name matching");
                 const auto* notice=child<QLabel>(dialog,"concatenationNotice");
                 check(notice->isVisible() && notice->text().startsWith("Warning"),"Disconnected partitions warn");
                 auto* coverage=child<QTableWidget>(dialog,"partitionCounts");
@@ -132,23 +135,23 @@ int main(int argc,char** argv) {
                 auto* separator=child<QComboBox>(dialog,"identifierSeparator");
                 auto* field=child<QSpinBox>(dialog,"identifierField");
                 separator->setCurrentIndex(0);field->setValue(2);
-                check(grid->rowCount()==3 && grid->item(0,0)->text()=="A","Whitespace identifier matching");
+                check(grid->model()->rowCount()==3 && grid->model()->index(0,0).data().toString()=="A","Whitespace identifier matching");
                 separator->setCurrentIndex(1);
-                check(grid->rowCount()==3,"Underscore identifier matches shared header fields");
+                check(grid->model()->rowCount()==3,"Underscore identifier matches shared header fields");
                 separator->setCurrentIndex(2);
                 child<QLineEdit>(dialog,"customIdentifierSeparator")->setText("::");
-                check(grid->rowCount()==3 && grid->item(0,0)->text()=="specimen A","Literal multi-character delimiter");
+                check(grid->model()->rowCount()==3 && grid->model()->index(0,0).data().toString()=="specimen A","Literal multi-character delimiter");
                 auto* minimum=child<QCheckBox>(dialog,"minimumPartitionFilter");
                 minimum->setChecked(true);
                 auto* threshold=child<QSpinBox>(dialog,"minimumPartitions");
                 check(threshold->minimum()==1,"Coverage can exclude only empty samples");
                 threshold->setValue(2);
-                check(grid->item(0,1)->text()=="Data" && grid->item(0,1)->data(Qt::UserRole).toDouble()==0.75,
+                check(grid->model()->index(0,1).data().toString()=="Data" && grid->model()->index(0,1).data(Qt::UserRole).toDouble()==0.75,
                       "Coverage bar encodes actual fraction of known cells");
                 for (auto* button:dialog->findChildren<QPushButton*>()) if (button->text()=="Copy table") button->click();
                 check(QApplication::clipboard()->text().contains("Data (3/4)"),"Copied coverage includes known-site counts.");
 
-                check(grid->rowCount()==1 && child<QSpinBox>(dialog,"minimumPartitions")->maximum()==2,
+                check(grid->model()->rowCount()==1 && child<QSpinBox>(dialog,"minimumPartitions")->maximum()==2,
                       "Minimum occupancy filters the preview");
                 check(child<QLabel>(dialog,"concatenationSummary")->text().contains("14.3% missing"),
                       "Summary counts gaps in the retained samples");
@@ -225,6 +228,20 @@ int main(int argc,char** argv) {
                 check(list->item(0)->text()=="extra"&&!open->isEnabled(),"Disabling the current alignment keeps external inputs");
                 includeCurrent->setChecked(true);
                 until([&]{return list->count()==3&&open->isEnabled();});
+                const auto large=directory.filePath("many.fasta");
+                std::string data;
+                for(int i=0;i<270;++i)data+=">Read_"+std::to_string(i)+"\nACCT\n";
+                fasta(large,data);
+                drop_files(list,{large});
+                auto* grid=child<QTableView>(dialog,"sampleOccupancy");
+                until([&]{return grid->model()->rowCount()>270;});
+                check(grid->isSortingEnabled(),"Coverage preview supports column sorting");
+                child<QLineEdit>(dialog,"sampleNameFilter")->setText("read_269");
+                grid->sortByColumn(1,Qt::DescendingOrder);
+                QApplication::processEvents();
+                int shown=0;
+                for(int r=0;r<grid->model()->rowCount();++r)if(!grid->isRowHidden(r))++shown;
+                check(shown==1,"Name filter survives coverage sorting beyond row 250");
             } catch (const std::exception& error) { failure=QString::fromUtf8(error.what()); }
             dialog->reject();
         });

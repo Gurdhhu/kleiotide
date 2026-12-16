@@ -1,4 +1,5 @@
 #include "gui/translation_ui.hpp"
+#include "gui/panel_close.hpp"
 #include "gui/file_output.hpp"
 #include <QFutureWatcher>
 #include <QtConcurrent/QtConcurrentRun>
@@ -121,7 +122,14 @@ TranslationUI::TranslationUI(MainWindow* w):QObject(w),w_(w){
     code_=new QComboBox(bar_);code_->setObjectName("translationGeneticCode");code_->setMaximumWidth(300);code_->setToolTip("NCBI genetic code used by the translation layer. Initiator codons are not recoded to methionine. Context-dependent stop codons retain their sense amino acid and are counted separately.");bar_->addWidget(code_);space();
     frame_=new QComboBox(bar_);frame_->setObjectName("translationFrame");frame_->addItems({"Frame 1","Frame 2","Frame 3"});frame_->setToolTip("First complete codon begins at alignment column 1, 2 or 3. Manual coding annotations override the frame.");bar_->addWidget(frame_);space();
 
-    count_=new QLabel(bar_);count_->setObjectName("translationStopCount");count_->setTextFormat(Qt::PlainText);bar_->addWidget(count_);bar_->hide();
+    count_=new QLabel(bar_);count_->setObjectName("translationStopCount");count_->setTextFormat(Qt::PlainText);bar_->addWidget(count_);
+    auto* spaceBeforeClose=new QWidget(bar_);
+    spaceBeforeClose->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Preferred);
+    bar_->addWidget(spaceBeforeClose);
+    auto* close=panel_close(bar_,"translation","translation panel");
+    bar_->addWidget(close);
+    connect(close,&QToolButton::clicked,enabled_,[this]{enabled_->setChecked(false);});
+    bar_->hide();
     auto* translation = top_menu(w, "Alignment")->addMenu("Translation");
     translation->addAction(enabled_);
     translation->addAction(letters_);

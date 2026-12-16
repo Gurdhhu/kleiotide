@@ -72,7 +72,7 @@ private:
     bool apply_trace_operation(const QString& title,const std::function<bool(std::shared_ptr<Document>,const QString&)>&,
         const std::optional<std::vector<PartitionId>>& preselected = {});
     bool apply_trace_processing(const QString& title,const std::vector<SequenceId>& selected,
-        const std::function<bool(std::shared_ptr<Document>,const std::vector<SequenceId>&)>&);
+        const std::function<bool(std::shared_ptr<Document>,const std::vector<SequenceId>&,const QString&)>&);
     void delete_selected();
     void collapse_sequences();
     void merge_sequences(bool findOverlap);

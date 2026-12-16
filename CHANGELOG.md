@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.31.9 — testing
+
+- Review merge conflicts alongside stacked source chromatograms. A blue column marker follows the selected conflict. The consensus menu includes the combined IUPAC symbol even when quality favors a single base.
+- Both merge previews use larger, higher-contrast letters and compact status messages. Find overlap and merge puts the status beside the options, emphasizes Result contig and gives the placement and conflict tables separate copy actions.
+- Use the new peak arrows and gear to navigate traces. Kleiotide remembers both thresholds and the optional exclusion of hand-edited bases across sessions.
+- Open a dialog in one session and keep working in another. Switch themes from View and close the trace viewer, alignment overview or translation panel with its own × button.
+- Sort recent NCBI BLAST searches by any column and delete selected local jobs after confirmation.
+
+## 0.31.8 — testing
+
+- Inspect overlap length, identity and assignment counts while linking traces. Navigate multiple peaks directly from the chromatogram, with adjustable height and displacement. Double-peak calling names the partition being reviewed.
+- Resolve individual consensus conflicts in both merge previews. Read and consensus letters use the session palette. Aligned merges show partition boundaries and preserve them when copied into Kleiotide.
+- Paste partitioned rows into an empty session. Sort and filter the full sample coverage preview. Lock and unlock all gaps with separate toolbar buttons.
+- Recall the last 15 distinct motif queries. Inspect, navigate, copy and export the hit list with strand, aligned span and mismatch counts.
+- Expand Advanced to change BLAST scoring and masking. See each hit’s aligned segments on a full-length query graphic.
+- Review recent NCBI searches across sessions. Stop monitoring, resume selected jobs in sequence, retrieve completed results offline or clear automatic job files.
+
 ## 0.31.7 — testing
 
 - Keep the chromatogram’s coordinate and strand labels monochrome when resizing, scrolling, or switching nucleotide palettes.

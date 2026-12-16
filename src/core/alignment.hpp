@@ -286,6 +286,8 @@ private:
     void edit_partition(PartitionId, const std::function<void(Document&)>&, bool keepWidth);
     std::optional<PartitionId> partition_for_edit(std::size_t start,std::size_t width) const;
     std::vector<TraceSpan> edited_trace_spans(const Sequence&,const Replacement&,std::string_view after) const;
+    void insert_records(std::vector<Record>,std::size_t position,std::optional<std::vector<SequenceGroup>> catalog,
+                        const std::vector<Partition>& initialPartitions);
     void validate_partitions(const std::vector<Partition>&) const;
     std::vector<Partition> partitions_;
     std::optional<PartitionId> editPartitionScope_;

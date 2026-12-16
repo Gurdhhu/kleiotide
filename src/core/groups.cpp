@@ -35,9 +35,10 @@ Document Document::subset(const std::vector<SequenceId>& ids)const {
     Document result;result.restore_session(std::move(records),stable,nextSequenceId_,std::move(groups),nextGroupId_,translation_);result.restore_partitions(partitions_);return result;
 }
 void Document::insert_document(const Document& incoming,std::size_t position){
-    if (incoming.partitions_.size()!=partitions_.size() ||
+    const bool adopt=rows_.empty() && partitions_.empty() && !incoming.partitions_.empty();
+    if (!adopt && (incoming.partitions_.size()!=partitions_.size() ||
         !std::equal(incoming.partitions_.begin(),incoming.partitions_.end(),partitions_.begin(),
-                    [](const auto& a,const auto& b){return a.name==b.name&&a.width==b.width;}))
+                    [](const auto& a,const auto& b){return a.name==b.name&&a.width==b.width;})))
         throw std::invalid_argument("The pasted sequence partitions differ. Open the copied alignment in a new window.");
     auto catalog=groups_;auto next=nextGroupId_;std::unordered_map<GroupId,GroupId> mapping;
     for(const auto& source:incoming.groups_){auto name=source.name;unsigned suffix=2;
@@ -49,6 +50,7 @@ void Document::insert_document(const Document& incoming,std::size_t position){
         }
     }
     std::vector<Record> records;for(const auto& row:incoming.rows_)records.push_back({row.name,row.symbols.text(),row.kind,row.trace,row.representation,row.groupId?mapping.at(row.groupId):0,row.protein,row.traceSpans,row.cellMarks});
-    insert_records(std::move(records),position,std::move(catalog));
+    if (adopt) insert_records(std::move(records),position,std::move(catalog),incoming.partitions_);
+    else insert_records(std::move(records),position,std::move(catalog));
 }
 }

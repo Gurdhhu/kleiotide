@@ -1,4 +1,5 @@
 #include "gui/alignment_overview.hpp"
+#include "gui/panel_close.hpp"
 #include "gui/alignment_view.hpp"
 #include <QElapsedTimer>
 #include <QHelpEvent>
@@ -32,6 +33,8 @@ QColor color(const OverviewBin& bin, bool accessible){
 }
 }
 AlignmentOverview::AlignmentOverview(AlignmentView* view,QWidget* parent):QWidget(parent),view_(view){
+    closeButton_=panel_close(this,"overview","alignment overview");
+    connect(closeButton_,&QToolButton::clicked,this,[this]{if(parentWidget())parentWidget()->hide();});
     update_palette();
     setObjectName("alignmentOverview");setMinimumHeight(65);setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Preferred);setMouseTracking(true);
     debounce_.setSingleShot(true);debounce_.setInterval(150);work_.setInterval(4);
@@ -100,11 +103,13 @@ void AlignmentOverview::rebuild_plot(){
         p.fillRect(x,barBottom+4,std::max(1,end-x),6,c); // Gray baseline also identifies empty columns.
     }
 }
-void AlignmentOverview::resizeEvent(QResizeEvent*event){QWidget::resizeEvent(event);rebuild_plot();}
+void AlignmentOverview::resizeEvent(QResizeEvent*event){QWidget::resizeEvent(event);
+    closeButton_->move(width()-25,1);
+    rebuild_plot();}
 void AlignmentOverview::paintEvent(QPaintEvent*){
     QPainter p(this);p.fillRect(rect(),palette().color(QPalette::Window));
     auto f=font();f.setPointSize(9);p.setFont(f);p.setPen(palette().color(QPalette::WindowText));
-    p.drawText(QRect(10,2,width()-20,20),Qt::AlignVCenter,"Alignment overview · Height = % non-gap symbols · "+colorExplanation(accessible_));
+    p.drawText(QRect(10,2,width()-38,20),Qt::AlignVCenter,"Alignment overview · Height = % non-gap symbols · "+colorExplanation(accessible_));
     const auto area=plot_rect();p.fillRect(area,palette().color(QPalette::Base));
     if(ready()){
         if(!qFuzzyCompare(dpr_,devicePixelRatioF())||plotBackground_!=palette().color(QPalette::Base))rebuild_plot();

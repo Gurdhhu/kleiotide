@@ -11,6 +11,29 @@ ctest --test-dir build -C Release --output-on-failure
 
 On Windows the script tools/windows/validate.ps1 can configure/build/test with a specified QtRoot. GUI tests use disposable data and loopback HTTP, never NCBI. Optional installed BLAST+ validation sets KLEIOTIDE_TEST_REAL_BLAST=1 before running kleiotide_local_blast_check. Use isolated test preferences and synthetic/public inputs for external-tool tests.
 
+## 0.31.9 focused acceptance
+
+1. Open two sessions with different themes. Check that **Dark mode** is first in View, has its icon and follows the toolbar. Close the trace viewer, alignment overview and translation panel with × and reopen each from its usual control.
+2. With Settings, a nested color picker, a file chooser or a merge preview open in one session, edit and save in the other. Check that the owner waits for its dialog. Close dialogs in both orders. Repeat with a modeless search window.
+3. Resize the trace panel and change palette, theme and display scaling. Check the two peaks, arrow directions and monochrome gear. With clean preferences expect 60%, 20% and **Exclude hand-edited bases** off. Change all three, try Cancel, then accept. Check navigation in another window and after restart, including an edited call and a reversed trace.
+4. In both merge workflows inspect the compact banner, footer and conflict marker. Click the preview and the conflict list in turn. Check A and gaps in both themes. For C and T with a quality-based C suggestion, choose Y, restore C and verify Merge, Undo, FASTA save and clipboard output.
+5. Compare the stacked traces with the trace viewer at conflicts involving one, several and no linked reads. Include a reversed trace, a gap between calls, the second partition, a shifted overlap and an internal indel. Scroll the snippets independently. Switch contigs and verify that a result without linked reads hides the trace pane.
+6. Only **Find overlap and merge** should show **Result contig**. Try two, five and six source rows. Resize vertically and horizontally. Verify row fit, scrolling past five, readable column headings and independent copies of both tables. Drag the conflict column dividers and check **State counts** takes the remaining width.
+7. With disposable jobs, click the Recent BLAST searches headings to sort, including Elapsed. Keep a job selected during a refresh. Cancel a deletion, then confirm and verify the intended file alone disappeared. Check a running job, a separate saved copy, **Open job from file…** and a second session.
+8. Build the Windows RC1 installer and run release-check with the MSVC kit. On Debian 13 install the package, launch from the desktop and verify Open With.
+
+## 0.31.8 focused acceptance
+
+1. Link several traces with exact, partial, weak and failed matches. Leave one row unassigned. Compare overlap lengths, identity and the three counts before and after a manual reassignment. Run double-peak calling on two partitions and check the heading of each dialog.
+2. Use Previous and Next double peak on both strands and in both spacing modes. Include a triple peak, a four-channel peak, an edited call, a deleted imported call and a partition starting after column 1. Check selection and wraparound. Open the gear, check 60% and 20%, adjust both thresholds and try Cancel. Confirm that navigation leaves the calls intact.
+3. Preview aligned reads spanning two partitions. Compare the borders, colored letters and conflict counts. Select a conflict in each direction and choose a source symbol, N, a gap and the original suggestion. Check Apply, Undo, Save FASTA and Copy reads-to-contig alignment as FASTA. Repeat with Find overlap and merge, retaining the placements and switching contigs.
+4. Use New alignment from clipboard after a partitioned merge. Paste copied partitioned rows into an empty session, then Undo and Redo. Verify partition names, widths and order. Check that incompatible nonempty destinations still warn.
+5. Concatenate inputs with over 250 samples. Sort by sample and by coverage, filter by part of a name in mixed case and clear the filter. Compare the complete copy and export with the retained count. Check that each toolbar padlock acts once and individual gaps can still be changed.
+6. Run 16 distinct motif queries, repeat one and inspect the dropdown. Open Hit list below Find. Check name, partition, colored sequence, one-based span, both strands and mismatches with gaps ignored and included. Click a row, close the list and check the selection. Compare clipboard, XLSX, TSV and CSV, including regex hits.
+7. Open local nucleotide and protein BLAST and NCBI nucleotide BLAST. Expand Advanced and check scoring and masking. Inspect a hit with multiple HSPs and compare its graphic and tooltip to the query coordinates and identity of each segment. Sort and filter the results.
+8. With disposable jobs, stop monitoring after an RID arrives. Reopen Recent BLAST searches in another session, check query, timestamps and status, select two paused jobs and resume. Check that each saved RID is polled without resubmission. Retrieve completed results offline. Cancel Clear BLAST history once, then confirm and verify that automatic jobs are removed and separately saved copies survive.
+9. Build the Windows installer and run release-check with the MSVC kit. On Debian 13, install the package, launch from the desktop and check Open With. Check the dialogs in light and dark themes at the usual display scaling.
+
 ## 0.31.7 focused acceptance
 
 1. Open a chromatogram and check the coordinate and strand text beneath the plot. Resize the window and the trace panel, scroll the trace, and change the nucleotide palette. The footer should keep its theme text color while the base calls and signal lines follow the nucleotide palette.

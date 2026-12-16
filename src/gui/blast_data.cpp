@@ -354,6 +354,7 @@ std::vector<BlastHit> parse_blast(const QByteArray &bytes,
         continue;
       BlastHit hit;
       hit.queryId = id;
+      hit.graphic.length = int(q->sequence.size());
       hit.accession = d["accession"].toString();
       hit.title = d["title"].toString();
       hit.species = d["sciname"].toString();
@@ -372,6 +373,7 @@ std::vector<BlastHit> parse_blast(const QByteArray &bytes,
             score < 0 || ev < 0 || !std::isfinite(score) || !std::isfinite(ev))
           throw std::runtime_error("Invalid BLAST HSP metrics");
         intervals.push_back({std::min(from, to), std::max(from, to)});
+        hit.graphic.spans.append(BlastSpan{std::min(from,to),std::max(from,to),100.0*ident/len});
         if (score > bestScore) {
           best = s;
           bestScore = score;
@@ -546,8 +548,9 @@ bool blast_numeric_column(int c, bool local) {
 }
 BlastTable blast_table(const std::vector<BlastQuery> &queries,
                        const std::vector<BlastHit> &hits,
-                       const BlastOptions &o) {
+                       const BlastOptions &o, std::vector<BlastGraphic>* graphics) {
   BlastTable rows;
+  if(graphics) graphics->clear();
   std::map<QString, std::vector<const BlastHit *>> byQuery;
   std::set<QString> known;
   for (const auto &q : queries)
@@ -591,6 +594,7 @@ BlastTable blast_table(const std::vector<BlastQuery> &queries,
       const auto &h = *hp;
       if (rows.size() >= 500000)
         throw std::length_error("Expanded result table exceeds 500,000 rows");
+      if(graphics) graphics->push_back(h.graphic);
       rows.push_back({QString::number(alias.number),
                       alias.name,
                       QString::number(++number),
