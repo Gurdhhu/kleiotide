@@ -1,3 +1,4 @@
+#include "gui/preview_table.hpp"
 #include "gui/sequence_identifier.hpp"
 #include <QTextLayout>
 #include <QPainter>
@@ -22,6 +23,7 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QStyledItemDelegate>
+#include <QSortFilterProxyModel>
 #include <QStyleOptionButton>
 #include <QStyleOptionComboBox>
 #include <QListView>
@@ -142,7 +144,10 @@ class Dialog final:public QDialog{public:
    if (!model.files.empty()) { model.invalidate();suggest_files({},true); }
    else model.refresh();
   };
-  table=new QTableView(this);table->setObjectName("traceAssignments");table->setModel(&model);table->setItemDelegateForColumn(0,new IdentifierDelegate(table));table->setItemDelegateForColumn(1,new Delegate(&model,table));table->setItemDelegateForColumn(5,new AddDelegate(table));table->setWordWrap(false);table->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);const int widths[]={180,260,100,310,230,100};for(int c=0;c<6;++c)table->setColumnWidth(c,widths[c]);table->horizontalHeader()->setSectionResizeMode(1,QHeaderView::Stretch);table->setMaximumHeight(table->horizontalHeader()->sizeHint().height()+int(std::min<std::size_t>(16,model.ids.size()))*table->verticalHeader()->defaultSectionSize()+table->horizontalScrollBar()->sizeHint().height()+4);l->addWidget(table,1);
+  table=new QTableView(this);table->setObjectName("traceAssignments");table->setModel(&model);table->setItemDelegateForColumn(0,new IdentifierDelegate(table));table->setItemDelegateForColumn(1,new Delegate(&model,table));table->setItemDelegateForColumn(5,new AddDelegate(table));auto* sorted=sort_preview_table(table);
+  using enum ColumnWidth;
+  size_preview_columns(table,{TripleHeading,Fill,Heading,Contents,Contents,Heading});
+  table->setMaximumHeight(table->horizontalHeader()->sizeHint().height()+int(std::min<std::size_t>(16,model.ids.size()))*table->verticalHeader()->defaultSectionSize()+table->horizontalScrollBar()->sizeHint().height()+4);l->addWidget(table,1);
   status=new QLabel("Add AB1 files to begin.");status->setObjectName("traceLinkStatus");status->setWordWrap(true);l->addWidget(status);auto* b=new QDialogButtonBox(QDialogButtonBox::Apply|QDialogButtonBox::Cancel);l->addWidget(b);apply=b->button(QDialogButtonBox::Apply);apply->setObjectName("traceLinkApply");apply->setEnabled(false);preview=b->addButton("Preview",QDialogButtonBox::ActionRole);preview->setObjectName("traceLinkPreview");add=b->addButton("Add AB1 files…",QDialogButtonBox::ActionRole);add->setObjectName("traceLinkAdd");b->removeButton(add);l->insertWidget(0,add,0,Qt::AlignLeft);auto firstFont=add->font();firstFont.setBold(true);add->setFont(firstFont);add->setText("Batch add AB1 files…");add->setToolTip("Load a batch of AB1 files and suggest their matching sequences.");auto* firstNote=new QLabel("Start by batch adding AB1 files; matching names are assigned automatically. Then review, correct and apply the assignments.");firstNote->setWordWrap(true);l->insertWidget(1,firstNote);l->insertWidget(l->count()-1,help);
   if (!partition.isEmpty()) {
    auto* heading = new QLabel(tr("Partition: %1").arg(partition), this);
@@ -161,7 +166,7 @@ class Dialog final:public QDialog{public:
   connect(field,&QSpinBox::valueChanged,this,optionsChanged);
   connect(literal,&QLineEdit::editingFinished,this,optionsChanged);
   optionsChanged();
-  connect(add,&QPushButton::clicked,this,[this]{add_files(-1);});connect(table,&QTableView::clicked,this,[this](auto i){if(i.column()==5)add_files(i.row());else if(i.column()==1){table->edit(i);if(auto* c=table->findChild<QComboBox*>())c->showPopup();}});connect(b,&QDialogButtonBox::rejected,this,&Dialog::reject);
+  connect(add,&QPushButton::clicked,this,[this]{add_files(-1);});connect(table,&QTableView::clicked,this,[this,sorted](auto i){if(i.column()==5)add_files(sorted->mapToSource(i).row());else if(i.column()==1){table->edit(i);if(auto* c=table->findChild<QComboBox*>())c->showPopup();}});connect(b,&QDialogButtonBox::rejected,this,&Dialog::reject);
   connect(preview,&QPushButton::clicked,this,[this]{run_preview();});connect(apply,&QPushButton::clicked,this,[this]{if(running||revision!=model.source->state_id()){status->setText("The alignment changed; reopen trace linking.");return;}try{std::vector<std::pair<SequenceId,std::shared_ptr<const TraceLink>>> links;for(std::size_t i=0;i<model.results.size();++i)if(model.results[i].link)links.push_back({model.ids[i],model.results[i].link});apply_trace_links(*model.source,links);applied=true;accept();}catch(const std::exception& e){status->setText(e.what());}});
  }
  void reject()override{if(running){closing=true;if(cancel)cancel->store(true);status->setText("Cancelling…");return;}QDialog::reject();}

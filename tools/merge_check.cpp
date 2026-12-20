@@ -10,10 +10,12 @@
 #include <QMouseEvent>
 #include <QAbstractScrollArea>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QFrame>
+#include <QHeaderView>
 #include <QFileDialog>
 #include <QMenu>
 #include <QMessageBox>
@@ -131,13 +133,55 @@ int main(int argc,char** argv){QApplication::setAttribute(Qt::AA_DontUseNativeDi
     workflow(refined,"findOverlapAndMerge",[&](QDialog& d){auto* preview=child<QPushButton>(d,"mergePreview");if(stage==0&&preview->isEnabled()){child<QSpinBox>(d,"mergeMinimumOverlap")->setValue(8);child<QSpinBox>(d,"mergeMaximumEdits")->setValue(1);preview->click();stage=1;}else if(stage==1&&child<QPushButton>(d,"mergeApply")->isEnabled()){need(consensus_preview(d)=="acgtACGATTAGCttaa"&&child<QLabel>(d,"mergeStatus")->text().contains("1 indel"),"Indel merge preview and count");d.reject();return true;}return false;});
     refinedView->select_ids({1,2,4});stage=0;const auto savedPath=directory.filePath("partial.fasta");QTimer picker;picker.setInterval(2);QObject::connect(&picker,&QTimer::timeout,[&]{if(auto* dialog=qobject_cast<QFileDialog*>(QApplication::activeModalWidget())){picker.stop();dialog->selectFile(savedPath);QMetaObject::invokeMethod(dialog,"accept",Qt::QueuedConnection);}});
     workflow(refined,"findOverlapAndMerge",[&](QDialog& d){auto* preview=child<QPushButton>(d,"mergePreview");if(stage==0&&preview->isEnabled()){child<QSpinBox>(d,"mergeMinimumOverlap")->setValue(7);child<QSpinBox>(d,"mergeMaximumEdits")->setValue(1);preview->click();stage=1;}else if(stage==1&&child<QFrame>(d,"mergeNotice")->property("mergeState")=="partial"){need(child<QPushButton>(d,"mergeApply")->isEnabled()&&child<QPushButton>(d,"mergeSaveFasta")->isEnabled()&&!d.findChild<QCheckBox*>("mergeAllowPartial"),"Partial result is usable by default without opt-in");auto* table=child<QTableWidget>(d,"mergePlacements");
-        need(table->height()==table->minimumHeight() && table->height()==table->maximumHeight(),
-             "Placement height follows the row count");
-        need(table->rowViewportPosition(2)+table->rowHeight(2)<=table->viewport()->height(),
-             "Short placement tables show every row");
+        auto placementHeight=[table]{
+            const auto actual=table->height(),minimum=table->minimumHeight(),maximum=table->maximumHeight();
+            if(actual!=minimum || actual!=maximum)
+                throw std::runtime_error(QString("Placement height follows the row count (height %1, minimum %2, maximum %3)")
+                                         .arg(actual).arg(minimum).arg(maximum).toStdString());
+        };
+        placementHeight();
+        const int rowsBottom=table->rowViewportPosition(2)+table->rowHeight(2);
+        if(rowsBottom>table->viewport()->height())
+            throw std::runtime_error(QString("Short placement tables show every row (rows %1, viewport %2, table %3, header %4/%5, scrollbar range %6)")
+                .arg(rowsBottom).arg(table->viewport()->height()).arg(table->height())
+                .arg(table->horizontalHeader()->height()).arg(table->horizontalHeader()->sizeHint().height())
+                .arg(table->horizontalScrollBar()->maximum()).toStdString());
+        need(table->verticalScrollBar()->maximum()==0,"Short placement tables do not need vertical scrolling");
         child<QPushButton>(d,"mergeCopyPlacements")->click();
         need(QApplication::clipboard()->text().contains("Source sequence"),"Copy placements independently");
         need(table->rowCount()==3&&table->item(2,1)->text().startsWith("Excluded:"),"Excluded read identified");need(child<QFrame>(d,"mergeNotice")->property("mergeState")=="partial","Distinct partial banner");need(child<QPushButton>(d,"mergeApply")->isEnabled(),"Partial Apply enabled");if(argc>1)need(d.grab().save(QString::fromLocal8Bit(argv[1])+"/merge_partial.png"),"Partial screenshot");stage=2;picker.start();child<QPushButton>(d,"mergeSaveFasta")->click();stage=3;}else if(stage==3){std::ifstream input(savedPath.toStdString());std::string content((std::istreambuf_iterator<char>(input)),{});need(content==">left_merged\nacgtACGYTAGCttaa\n","Saved partial FASTA matches preview/name/case");d.reject();return true;}return false;});need(refined.current_document().state_id()==cleanState&&refined.current_document().rows().size()==7,"Save FASTA is read-only for source alignment");
+    refinedView->select_ids({1,2,3,4,5,6});
+    stage=0;
+    int originalWidth=0;
+    QElapsedTimer placementResize;
+    workflow(refined,"findOverlapAndMerge",[&](QDialog& d){
+        auto* table=child<QTableWidget>(d,"mergePlacements");
+        if(stage==0 && table->rowCount()==6){
+            originalWidth=table->columnWidth(1);
+            table->setColumnWidth(1,table->width()+100);
+            placementResize.start();
+            stage=1;
+        }else if(stage==1){
+            const int fifthRowBottom=table->rowViewportPosition(4)+table->rowHeight(4);
+            const bool showsFiveRows=table->horizontalScrollBar()->maximum()>0 &&
+                table->verticalScrollBar()->maximum()>0 && fifthRowBottom<=table->viewport()->height();
+            if(!showsFiveRows && placementResize.elapsed()<1000)return false;
+            if(!showsFiveRows)
+                throw std::runtime_error(QString("Six placements show five full rows (fifth row bottom %1, viewport %2, table %3, horizontal range %4, vertical range %5)")
+                    .arg(fifthRowBottom).arg(table->viewport()->height()).arg(table->height())
+                    .arg(table->horizontalScrollBar()->maximum()).arg(table->verticalScrollBar()->maximum()).toStdString());
+            need(table->height()==table->minimumHeight() && table->height()==table->maximumHeight(),
+                 "Placement height stays fixed after showing the horizontal scrollbar");
+            table->setColumnWidth(1,originalWidth);
+            stage=2;
+        }else if(stage==2){
+            need(table->height()==table->minimumHeight() && table->height()==table->maximumHeight(),
+                 "Placement height stays fixed after restoring column width");
+            d.reject();
+            return true;
+        }
+        return false;
+    });
     refinedView->select_ids({1,5,6,7});stage=0;
     workflow(refined,"findOverlapAndMerge",[&](QDialog& d){auto* preview=child<QPushButton>(d,"mergePreview");if(stage==0&&preview->isEnabled()){child<QSpinBox>(d,"mergeMinimumOverlap")->setValue(8);preview->click();stage=1;}else if(stage==1&&child<QComboBox>(d,"mergeContigChoice")->count()==2){auto* combo=child<QComboBox>(d,"mergeContigChoice");const auto first=consensus_preview(d);combo->setCurrentIndex(1);need(consensus_preview(d)!=first&&child<QPushButton>(d,"mergeApply")->isEnabled(),"Contig selection changes preview and remains usable");child<QPushButton>(d,"mergeApply")->click();return true;}return false;});need(refined.current_document().rows().size()==8,"Chosen separate component appended");
 

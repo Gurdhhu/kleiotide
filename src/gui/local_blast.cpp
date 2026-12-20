@@ -1,3 +1,4 @@
+#include "gui/preview_table.hpp"
 #include "gui/tool_discovery.hpp"
 #include "gui/local_blast.hpp"
 #include "gui/blast_widgets.hpp"
@@ -567,7 +568,12 @@ public:
     table = new QTableView;
     table->setObjectName("localBlastResults");
     table->setItemDelegateForColumn(5,new BlastGraphicDelegate(table));
+    auto headers=blast_columns(true);
+    headers.insert(5,"Graphic summary");
+    model.setHorizontalHeaderLabels(headers);
     table->setModel(&model);
+    size_blast_columns(table,true);
+    table->horizontalHeader()->setSortIndicator(-1,Qt::AscendingOrder);
     table->setSortingEnabled(true);
     table->setWordWrap(false);
     table->setAlternatingRowColors(true);
@@ -940,17 +946,8 @@ public:
   void refresh() {
     std::vector<BlastGraphic> graphics;
     rows = blast_table(queries, hits, options,&graphics);
-    model.clear();
-    auto headers=blast_columns(true);
-    headers.insert(5,"Graphic summary");
-    model.setHorizontalHeaderLabels(headers);
-    for (int c = 0; c < headers.size(); ++c)
-      table->setColumnWidth(c, c == 1             ? 180
-                               : c == 4           ? 240
-                               : c == 3 || c == 5 ? 125
-                                                  : 110);
     table->setSortingEnabled(false);
-    table->setColumnWidth(5,175);
+    model.removeRows(0,model.rowCount());
     std::size_t rowIndex=0;
     for (const auto &row : rows) {
       QList<QStandardItem *> items;
@@ -964,6 +961,7 @@ public:
         items << item;
       }
       auto* graphic=new QStandardItem;
+      graphic->setData(row[5].toDouble(),Qt::DisplayRole);
       graphic->setData(QVariant::fromValue(graphics[rowIndex]),BlastGraphicDelegate::role);
       graphic->setData(BlastGraphicDelegate::description(graphics[rowIndex]),Qt::ToolTipRole);
       ++rowIndex;
@@ -971,7 +969,6 @@ public:
       model.appendRow(items);
     }
     table->setSortingEnabled(true);
-    table->sortByColumn(-1, Qt::AscendingOrder);
     saveTable->setEnabled(!queries.empty());
   }
   void save() {

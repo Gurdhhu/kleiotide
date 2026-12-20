@@ -1,3 +1,6 @@
+#include <QClipboard>
+#include <QApplication>
+#include "gui/preview_table.hpp"
 #include "gui/file_output.hpp"
 #include "gui/table_export.hpp"
 #include "gui/identity_group_dialog.hpp"
@@ -142,7 +145,20 @@ void MainWindow::select_one_per_group(){
     try{
         QDialog dialog(this);dialog.setObjectName("onePerGroupDialog");dialog.setWindowTitle("One sequence per group");dialog.resize(820,580);QVBoxLayout layout(&dialog);QFormLayout form;layout.addLayout(&form);QComboBox method;method.setObjectName("representativeMethod");method.addItems({"First in current sorting order","Longest ungapped sequence","Random"});form.addRow("Select per group",&method);QCheckBox ungrouped("Also select from Ungrouped…");ungrouped.setObjectName("representativeUngrouped");QComboBox ungroupedMode;ungroupedMode.setObjectName("representativeUngroupedMode");ungroupedMode.addItems({"One sequence","All sequences"});ungroupedMode.setEnabled(false);QHBoxLayout ungroupedRow;ungroupedRow.addWidget(&ungrouped);ungroupedRow.addWidget(&ungroupedMode);ungroupedRow.addStretch();layout.addLayout(&ungroupedRow);
         QLabel rules("Selects one row from each nonempty named group. Longest counts all non-gap residues, including unknown calls; ties use the first row. Random draws are uniform within each group. Ungrouped can contribute one sequence using the same rule, or all sequences. Preview follows the group-manager order, with Ungrouped last. This replaces the sequence-name selection and leaves the alignment unchanged.");rules.setWordWrap(true);layout.addWidget(&rules);QLabel status;status.setObjectName("representativeStatus");status.setWordWrap(true);status.setStyleSheet(statusStyle);layout.addWidget(&status);
-        RepresentativesModel model(*document_,&dialog);QTableView table;table.setObjectName("representativePreview");table.setModel(&model);configure(&table);table.setColumnWidth(0,180);table.setColumnWidth(1,65);table.setColumnWidth(2,320);layout.addWidget(&table,1);QDialogButtonBox buttons(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);layout.addWidget(&buttons);auto* choose=buttons.button(QDialogButtonBox::Ok);choose->setText("Select sequences");choose->setObjectName("representativeApply");auto* redraw=buttons.addButton("Draw again",QDialogButtonBox::ActionRole);redraw->setObjectName("representativeRedraw");std::uint64_t seed=0;
+        RepresentativesModel model(*document_,&dialog);QTableView table;table.setObjectName("representativePreview");table.setModel(&model);configure(&table);
+        sort_preview_table(&table);
+        using enum ColumnWidth;
+        size_preview_columns(&table,{Contents,Heading,Fill,Heading});
+        layout.addWidget(&table,1);
+        QPushButton copy("Copy table");
+        copy.setObjectName("representativeCopyTable");
+        copy.setToolTip("Copy the current preview table as TSV.");
+        layout.addWidget(&copy,0,Qt::AlignLeft);
+        connect(&copy,&QPushButton::clicked,&dialog,[&]{
+            try{QApplication::clipboard()->setText(copy_model_table(table.model()));}
+            catch(const std::exception& e){QMessageBox::warning(&dialog,"Copy table",e.what());}
+        });
+        QDialogButtonBox buttons(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);layout.addWidget(&buttons);auto* choose=buttons.button(QDialogButtonBox::Ok);choose->setText("Select sequences");choose->setObjectName("representativeApply");auto* redraw=buttons.addButton("Draw again",QDialogButtonBox::ActionRole);redraw->setObjectName("representativeRedraw");std::uint64_t seed=0;
         auto preview=[&]{try{if(document_->state_id()!=revision)throw std::runtime_error("The alignment changed; reopen the selection dialog.");if(method.currentIndex()==2){std::random_device random;seed=(std::uint64_t(random())<<32)^random();}model.set(select_group_representatives(*document_,static_cast<GroupRepresentative>(method.currentIndex()),ungrouped.isChecked()?(ungroupedMode.currentIndex()==0?UngroupedSelection::One:UngroupedSelection::All):UngroupedSelection::None,seed));redraw->setEnabled(method.currentIndex()==2);choose->setEnabled(!model.ids.empty());ungroupedMode.setEnabled(ungrouped.isChecked());status.setText(QString("%1 sequences will be selected. One per nonempty named group; Ungrouped follows the chosen option. Preview uses group-manager order.").arg(model.ids.size()));}catch(const std::exception& e){model.set({});choose->setEnabled(false);status.setText(e.what());}};
         connect(&method,&QComboBox::currentIndexChanged,&dialog,preview);connect(&ungrouped,&QCheckBox::toggled,&dialog,preview);connect(&ungroupedMode,&QComboBox::currentIndexChanged,&dialog,preview);connect(redraw,&QPushButton::clicked,&dialog,preview);connect(&buttons,&QDialogButtonBox::accepted,&dialog,[&]{if(document_->state_id()!=revision){choose->setEnabled(false);status.setText("The alignment changed; reopen the selection dialog.");return;}dialog.accept();});connect(&buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);preview();if(dialog.exec()==QDialog::Accepted){view_->select_ids(model.ids);view_->reveal_first_selected();}set_busy(false);
     }catch(const std::exception& e){set_busy(false);QMessageBox::warning(this,"One sequence per group",QString::fromUtf8(e.what()));}

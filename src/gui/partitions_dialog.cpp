@@ -189,7 +189,7 @@ public:
     int rowCount(const QModelIndex& = {}) const override { return preview_?int(preview_->samples.size()):0; }
     int columnCount(const QModelIndex& = {}) const override { return int(headers_.size()); }
     QVariant headerData(int section,Qt::Orientation orientation,int role) const override {
-        if(orientation==Qt::Horizontal && role==Qt::DisplayRole)return headers_.value(section);
+        if(orientation==Qt::Horizontal && (role==Qt::DisplayRole || role==Qt::ToolTipRole))return headers_.value(section);
         return {};
     }
     QVariant data(const QModelIndex& index,int role) const override {
@@ -275,6 +275,8 @@ public:
         proxy->setFilterCaseSensitivity(Qt::CaseInsensitive);
         proxy->setSortRole(Qt::UserRole+1);
         grid_->setModel(proxy);
+        grid_->horizontalHeader()->setDefaultAlignment(Qt::AlignLeft|Qt::AlignVCenter);
+        grid_->horizontalHeader()->setTextElideMode(Qt::ElideRight);
         grid_->horizontalHeader()->setSortIndicator(-1,Qt::AscendingOrder);
         grid_->setSortingEnabled(true);
         connect(filter_,&QLineEdit::textChanged,proxy,&QSortFilterProxyModel::setFilterFixedString);

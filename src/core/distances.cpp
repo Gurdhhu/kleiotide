@@ -113,13 +113,13 @@ DistanceResult calculate_distances(const Document& d,DistanceOptions options,Dis
     }return out;
 }
 SimilarityOrder similarity_order(const Document& d,DistanceOptions options,const DistanceCancel& stop,const DistanceProgress& progress){
-    options.method=DistanceMethod::Differences;Input in(d,options,stop);const auto n=in.rows.size();const auto pairs=distance_pair_count(n);if(pairs>std::numeric_limits<std::uint64_t>::max()/2)throw std::length_error("Too many similarity comparisons.");std::uint64_t done=0;const auto total=2*pairs;std::vector<unsigned char> partner(n),used(n);if(progress)progress(0,total);
+    Input in(d,options,stop);const auto n=in.rows.size();const auto pairs=distance_pair_count(n);if(pairs>std::numeric_limits<std::uint64_t>::max()/2)throw std::length_error("Too many similarity comparisons.");std::uint64_t done=0;const auto total=2*pairs;std::vector<unsigned char> partner(n),used(n);if(progress)progress(0,total);
     // A first streaming pass identifies rows with no valid comparison anywhere.
     // This keeps them last without retaining a quadratic matrix.
     for(std::size_t i=0;i<n;++i)for(std::size_t j=0;j<i;++j){if(in.pair(i,j,stop).valid())partner[i]=partner[j]=1;++done;if(progress)progress(done,total);}
     std::vector<std::size_t> chain{0};used[0]=1;
     while(chain.size()<n){check(stop);std::optional<std::size_t> best;PairDistance bestPair;const auto current=chain.back();
-        for(std::size_t j=1;j<n;++j)if(!used[j]&&partner[j]){const auto p=in.pair(current,j,stop);++done;if(progress)progress(std::min(done,total),total);if(p.valid()&&(!best||p.differences<bestPair.differences||(p.differences==bestPair.differences&&p.comparable>bestPair.comparable))){best=j;bestPair=p;}}
+        for(std::size_t j=1;j<n;++j)if(!used[j]&&partner[j]){const auto p=in.pair(current,j,stop);++done;if(progress)progress(std::min(done,total),total);if(p.valid()&&(!best||p.value<bestPair.value||(p.value==bestPair.value&&p.comparable>bestPair.comparable))){best=j;bestPair=p;}}
         if(!best){for(std::size_t j=1;j<n;++j)if(!used[j]&&partner[j]){best=j;break;}}
         if(!best){for(std::size_t j=1;j<n;++j)if(!used[j]){chain.push_back(j);used[j]=1;}break;}chain.push_back(*best);used[*best]=1;
     }

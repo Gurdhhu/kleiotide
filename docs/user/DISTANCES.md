@@ -96,24 +96,23 @@ The existing compensated sum still supplies the reported mean.
 
 ## Similarity sorting
 
-Sequence → Sort → By decreasing similarity… opens a preview using raw observed
-difference counts. Choose molecule/scope/deletion/minimum overlap as above.
-The first eligible row is retained; the next row is the closest remaining row
-to the last one placed (nearest-neighbor chain). This is not fixed-top ranking,
-percent identity, a corrected evolutionary model or a phylogenetic tree.
+Sequence → Sort → By decreasing similarity… calculates a preview when it opens
+and updates the preview when you change a setting. **Observed differences** is
+the default. Choose any distance method available for the selected molecule
+type. You can also set the row and column scope, gap handling and minimum
+overlap. The first eligible row stays first. Each subsequent row is the closest
+remaining row to the last row placed.
 
-Ties prefer more comparable sites, then original order. A streaming first pass
-identifies rows having no valid comparison anywhere; these go last in original
-order, except that the first eligible row always remains first. When a chain
-cannot connect to remaining comparable rows, restart from their first original
-row. Two streaming passes avoid retaining a full quadratic matrix. Rows outside
-the chosen molecule/name/group scope retain their exact slots; only eligible
-slots receive the new order. Masks never become a biological reference. Raw
-counts can favor short overlaps; the minimum-site control is explicit.
+Ties prefer more comparable sites, then original order. Rows with no valid
+comparison go last in original order, except for the first eligible row. When
+the chain cannot reach another comparable row, it restarts at the first one
+remaining in the original order. Two streaming passes avoid storing a full
+distance matrix. Rows outside the chosen molecule and row scope retain their
+slots. Set a minimum overlap when using raw difference counts, which can favor
+short overlaps.
 
-The automatic preview and Cancel change no data. Apply is an undoable row permutation,
-preserving IDs, groups, symbols, traces and annotation. No result is applied after
-cancellation, errors, or a changed source revision.
+**Apply order** changes the row order in one undoable step and preserves sequence
+content, groups, traces and annotations. Close the preview to discard it.
 
 
 ## Saving and copying results

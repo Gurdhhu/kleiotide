@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(Kleiotide VERSION 0.31.9 LANGUAGES CXX)
+project(Kleiotide VERSION 0.31.10 LANGUAGES CXX)
 if(POLICY CMP0177)
   cmake_policy(SET CMP0177 NEW)
 endif()
@@ -121,6 +121,7 @@ if(KLEIOTIDE_BUILD_GUI)
   endfunction()
   add_library(kleiotide_gui STATIC
     src/gui/dialog_policy.cpp
+    src/gui/preview_table.cpp
     src/gui/local_blast.cpp
     src/gui/spart.cpp
     src/gui/table_io.cpp

@@ -7,6 +7,7 @@
 #include "gui/update_check.hpp"
 #include "gui/site_highlighter.hpp"
 #include "gui/main_window.hpp"
+#include "gui/panel_close.hpp"
 #include "gui/dependency_manager.hpp"
 #include "gui/spart.hpp"
 #include "gui/local_blast.hpp"
@@ -178,7 +179,7 @@ QIcon view_icon(int kind,ResiduePalette palette=ResiduePalette::Classic,const Cu
             const auto bases=palette_colors(palette,custom);const QColor colors[]={bases[0],bases[1],bases[3]};
             for(int i=0;i<3;++i){QPainterPath path;path.moveTo(1,16);const double x=5+i*5;
                 path.cubicTo(x-3,16,x-2,4+i*2,x,3+i*2);path.cubicTo(x+2,4+i*2,x+2,16,19,16);
-                p.setPen(QPen(accent(colors[i]),1.4));p.drawPath(path);}
+                p.setPen(QPen(colors[i],1.6));p.drawPath(path);}
         } else if(kind==2) {
             p.drawRoundedRect(QRectF(1,2,18,16),2,2);p.setPen(Qt::NoPen);
             const int heights[]={6,10,7,12,9};for(int i=0;i<5;++i){p.setBrush(i==2?QColor(245,135,25):QColor(40,115,200));p.drawRect(QRectF(3+i*3,16-heights[i],2,heights[i]));}
@@ -224,6 +225,7 @@ QIcon view_icon(int kind,ResiduePalette palette=ResiduePalette::Classic,const Cu
         } else {const auto colors=palette_colors(palette,custom);for(int i=0;i<4;++i){const QRectF rect(1+(i%2)*9,1+(i/2)*9,8,8);p.fillRect(rect,colors[static_cast<std::size_t>(i)]);
                 if(kind==4){auto font=QFontDatabase::systemFont(QFontDatabase::FixedFont);font.setPixelSize(7);font.setBold(true);p.setFont(font);p.setPen(black_or_white(colors[static_cast<std::size_t>(i)]));p.drawText(rect,Qt::AlignCenter,QString(QChar::fromLatin1("ACGT"[i])));}}}
         p.end();icon.addPixmap(image);
+        if(kind==1)icon.addPixmap(image,QIcon::Disabled);
     }
     return icon;
 }
@@ -397,6 +399,14 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), document_(std::ma
     view_->message = [this](const QString& text) { statusBar()->showMessage(text, 5000); };
     motif_=new MotifNavigator(this);motifDock_=new QDockWidget("Find motif",this);motifDock_->setObjectName("motifDock");
     motifDock_->setFeatures(QDockWidget::DockWidgetClosable);motifDock_->setWidget(motif_);addDockWidget(Qt::TopDockWidgetArea,motifDock_);motifDock_->hide();
+    auto* motifTitle=new QWidget(motifDock_);
+    auto* motifTitleLayout=new QHBoxLayout(motifTitle);
+    motifTitleLayout->setContentsMargins(8,0,4,0);
+    motifTitleLayout->addWidget(new QLabel("Find motif",motifTitle),1);
+    auto* motifClose=panel_close(motifTitle,"motif","motif search");
+    motifTitleLayout->addWidget(motifClose);
+    motifDock_->setTitleBarWidget(motifTitle);
+    connect(motifClose,&QToolButton::clicked,motifDock_,&QDockWidget::hide);
     motif_->searching_changed=[this](bool searching){set_busy(searching,searching?"Searching for motif…":QString{});};
     motif_->highlighted=[this](std::optional<MotifHit> hit){if(hit)view_->set_search_match(AlignmentView::Fragment{{hit->id},hit->match.start,hit->match.width});else view_->set_search_match({});};
     motif_->results_changed=[this](std::shared_ptr<const MotifIndex> results){view_->set_search_results(std::move(results));};
@@ -797,7 +807,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), document_(std::ma
     gapMode->addItems({"Right click: menu", "Right click: insert gap", "Right click: delete open gap", "Right click: insert gaps in others", "Right click: delete open gaps in others"});
     gapMode->setToolTip("Gap actions are available in Edit only. Locked gaps require unlocking before deletion.");toolbar->addWidget(gapMode);
     connect(gapMode,&QComboBox::currentIndexChanged,this,[this](int index){gapMode_=index;view_->set_right_click(static_cast<AlignmentView::RightClick>(index));update_state();});
-    auto* modes=edit->addMenu("Mode");modes->setObjectName("editModeMenu");
+    edit->addSeparator();
+    auto* modes=edit->addMenu("Editing mode");modes->setObjectName("editModeMenu");
     auto modeAction=[&](QMenu* menu,QActionGroup* group,const QString& label,const char* id,auto callback){
         auto* a=action(menu,label,{},callback);a->setObjectName(id);a->setCheckable(true);group->addAction(a);return a;
     };

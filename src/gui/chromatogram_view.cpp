@@ -495,8 +495,8 @@ ChromatogramPanel::ChromatogramPanel(QWidget* parent):QWidget(parent) {
         button->setObjectName(direction<0?"previousDoublePeak":"nextDoublePeak");
         button->setToolTip(direction<0?"Previous double peak":"Next double peak");
         button->setAccessibleName(button->toolTip());
-        button->setIconSize(QSize(26,18));
-        button->setFixedWidth(36);
+        button->setIconSize(QSize(22,22));
+        button->setFixedSize(30,30);
         connect(button,&QPushButton::clicked,this,[this,direction]{
             const PeakNavigation options;
             canvas_->step_peak(direction,options.height,options.displacement,options.excludeEdited);
@@ -534,7 +534,7 @@ ChromatogramPanel::ChromatogramPanel(QWidget* parent):QWidget(parent) {
         exclude->setChecked(options.excludeEdited);
         exclude->setToolTip("Skip manually edited calls when stepping between peaks.");
         form->addRow(exclude);
-        form->addRow(new QLabel("Includes calls with three or four peaks. No bases are changed."));
+        form->addRow(new QLabel("Includes calls with two to four peaks. No bases are changed."));
         auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
         form->addRow(buttons);
         connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
@@ -594,30 +594,35 @@ void ChromatogramPanel::set_residue_palette(ResiduePalette palette,const CustomR
     painter.end();
     peakSettings_->setIcon(QIcon(gear));
 
+    const auto bases=palette_colors(palette,&colors);
     for(auto* button : {prevPeak_, nextPeak_}) {
-        QPixmap icon(78,54);
-        icon.fill(Qt::transparent);
-        QPainter paint(&icon);
-        paint.setRenderHint(QPainter::Antialiasing);
-        paint.scale(3,3);
-        const auto peak=[&](char symbol, int x, int top) {
-            const auto color=alignment_residue_paint(symbol,palette,ResidueDisplay::Letters,colors,
-                                                      button->palette().color(QPalette::Button)).foreground;
-            paint.setPen(QPen(color,1.9,Qt::SolidLine,Qt::RoundCap));
-            QPainterPath path;
-            path.moveTo(x-9,16.5);
-            path.cubicTo(x-5,16,x-3,top,x,top);
-            path.cubicTo(x+2,top,x+4,15,x+8,16.5);
-            paint.drawPath(path);
-        };
-        peak('T',10,1);
-        peak('C',17,4);
-        if(button==nextPeak_) {paint.translate(26,0);paint.scale(-1,1);}
-        paint.setPen(Qt::NoPen);
-        paint.setBrush(ink);
-        paint.drawPolygon(QPolygonF{{0,9},{10,5},{10,7.6},{21,7.6},{21,10.4},{10,10.4},{10,13}});
-        paint.end();
-        button->setIcon(QIcon(icon));
+        const bool previous=button==prevPeak_;
+        QIcon icon;
+        for(int scale : {1,2,3}) {
+            QPixmap image(22*scale,22*scale);
+            image.setDevicePixelRatio(scale);
+            image.fill(Qt::transparent);
+            QPainter paint(&image);
+            paint.setRenderHint(QPainter::Antialiasing);
+            const auto peak=[&](qreal x,const QColor& color) {
+                QPainterPath path;
+                path.moveTo(x-3.8,19.5);
+                path.cubicTo(x-1.6,18.5,x-1.7,2.4,x,2.4);
+                path.cubicTo(x+1.7,2.4,x+1.6,18.5,x+3.8,19.5);
+                paint.setPen(QPen(color,1.9,Qt::SolidLine,Qt::RoundCap));
+                paint.drawPath(path);
+            };
+            const qreal shift=previous?8:0;
+            peak(5.5+shift,bases[3]);
+            peak(9.0+shift,bases[1]);
+            paint.setPen(QPen(ink,1.8,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
+            if(previous)paint.drawPolyline(QPolygonF{{6,7.5},{2.5,11},{6,14.5}});
+            else paint.drawPolyline(QPolygonF{{16,7.5},{19.5,11},{16,14.5}});
+            paint.end();
+            icon.addPixmap(image);
+            icon.addPixmap(image,QIcon::Disabled);
+        }
+        button->setIcon(icon);
     }
 }
 bool ChromatogramPanel::has_traces()const {return choices_->count()!=0;}

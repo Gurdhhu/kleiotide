@@ -1,3 +1,4 @@
+#include "gui/preview_table.hpp"
 #include "gui/rename_dialog.hpp"
 #include "gui/table_io.hpp"
 #include <QCheckBox>
@@ -56,7 +57,7 @@ std::optional<std::vector<std::pair<SequenceId,std::string>>> show_batch_rename(
     QObject::connect(&load,&QPushButton::clicked,&dialog,[&]{if(auto content=load_table_file(&dialog,"Load rename table"))table.setPlainText(*content);});
 
     QLabel status("Review the automatic preview, then click Rename.");status.setObjectName("renameStatus");status.setWordWrap(true);status.setTextInteractionFlags(Qt::TextSelectableByMouse);layout.addWidget(&status);
-    QTableView preview;preview.setObjectName("renamePreview");PreviewModel model;preview.setModel(&model);preview.setEditTriggers(QAbstractItemView::NoEditTriggers);preview.horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);preview.setWordWrap(false);layout.addWidget(&preview,1);
+    QTableView preview;preview.setObjectName("renamePreview");PreviewModel model;preview.setModel(&model);preview.setEditTriggers(QAbstractItemView::NoEditTriggers);size_rename_columns(&preview);preview.setWordWrap(false);layout.addWidget(&preview,1);
     QDialogButtonBox buttons;auto* build=buttons.addButton("Preview",QDialogButtonBox::ActionRole);auto* apply=buttons.addButton("Apply",QDialogButtonBox::AcceptRole);buttons.addButton(QDialogButtonBox::Cancel);build->setObjectName("renamePreviewButton");apply->setObjectName("renameApplyButton");apply->setEnabled(false);build->setDefault(true);layout.addWidget(&buttons);
     auto invalidate=[&]{apply->setEnabled(false);model.set({});status.setText(static_cast<RenameOperation>(operation.currentIndex())==RenameOperation::Sanitize?
         "Keep ASCII letters, digits and underscores; replace unsupported runs with underscores. Names are made unique ignoring case, with _2, _3, … suffixes. Review the automatic preview before renaming.":

@@ -225,9 +225,9 @@ void AlignmentView::ensure_render_cache() {
         if(residueDisplay_==ResidueDisplay::Backgrounds){
             const bool darkGap=dark&&display_gap(static_cast<char>(c));
             const auto selectedBackground=darkGap?QColor("#cfd3da"):opposite_color(style.background);
-            const auto selectedInk=darkGap?QColor(Qt::black):opposite_color(style.foreground);
-            render(invertedGlyphs_[c],static_cast<char>(c),selectedInk,selectedBackground);
-            render(invertedDotGlyphs_[c],'.',selectedInk,selectedBackground);
+            const auto invertedInk=darkGap?QColor(Qt::black):opposite_color(style.foreground);
+            render(invertedGlyphs_[c],static_cast<char>(c),invertedInk,selectedBackground);
+            render(invertedDotGlyphs_[c],'.',invertedInk,selectedBackground);
         }
     }
 }

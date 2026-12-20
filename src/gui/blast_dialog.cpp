@@ -1,3 +1,5 @@
+#include "gui/preview_table.hpp"
+#include <QKeyEvent>
 #include "gui/blast_dialog.hpp"
 #include "gui/blast_widgets.hpp"
 #include "core/version.hpp"
@@ -399,10 +401,7 @@ public:
     table->setEditTriggers(QAbstractItemView::NoEditTriggers);
     table->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
     table->setItemDelegateForColumn(Table::graphicColumn,new BlastGraphicDelegate(table));
-    table->setColumnWidth(4,148);
-    table->setColumnWidth(6,145);
-    table->setColumnWidth(Table::graphicColumn,175);
-    table->setColumnWidth(8,130);
+    size_blast_columns(table,false);
     resultsLayout->addWidget(table, 1);
     connect(
         table, &QTableView::clicked, this, [this](const QModelIndex &index) {
@@ -1249,10 +1248,8 @@ public:
     history->setAlternatingRowColors(true);
     history->verticalHeader()->hide();
     history->horizontalHeader()->setSortIndicator(0,Qt::DescendingOrder);
-    history->setColumnWidth(0,170);
-    history->setColumnWidth(1,190);
-    history->setColumnWidth(5,230);
-    history->setColumnWidth(6,170);
+    using enum ColumnWidth;
+    size_preview_columns(history,{Contents,Fill,Contents,Contents,Contents,Contents,Contents,Contents});
     layout->addWidget(history,1);
     jobDetails=new QPlainTextEdit;
     jobDetails->setObjectName("blastJobDetails");
@@ -1302,6 +1299,8 @@ public:
       const auto selectedRows=history->selectionModel()->selectedRows();
       if(selectedRows.size()==1)load_job(selectedRows.front().data(Qt::UserRole).toString(),true);
     });
+    connect(history,&QTableWidget::itemDoubleClicked,retrieve,[this]{retrieve->click();});
+    history->installEventFilter(this);
     connect(stop,&QPushButton::clicked,this,[this]{
       const auto rows=history->selectionModel()->selectedRows();
       auto* owner=rows.isEmpty()?this:activeJobs.value(rows.front().data(Qt::UserRole).toString());
@@ -1310,6 +1309,16 @@ public:
     });
     connect(deleteJob,&QPushButton::clicked,this,[this]{remove_jobs(true);});
     connect(clearHistory,&QPushButton::clicked,this,[this]{remove_jobs(false);});
+  }
+  bool eventFilter(QObject* object,QEvent* event) override {
+    if(object==history && event->type()==QEvent::KeyPress) {
+      auto* key=static_cast<QKeyEvent*>(event);
+      if(key->key()==Qt::Key_Return || key->key()==Qt::Key_Enter) {
+        if(!key->isAutoRepeat())retrieve->click();
+        return true;
+      }
+    }
+    return QDialog::eventFilter(object,event);
   }
   void remove_jobs(bool selectedOnly) {
     // Capture identities before confirmation. A timer or another session can
@@ -1451,15 +1460,15 @@ public:
     if(rows.size()>1){jobDetails->setPlainText(QString("%1 jobs selected").arg(rows.size()));return;}
     try {
       const auto j=read_job(rows.front().data(Qt::UserRole).toString());
-      QStringList summary;
+      QStringList queryText;
       for(const auto& entry:j["queries"].toArray()){
         const auto query=entry.toObject();
         QStringList names;
         for(const auto& alias:query["names"].toArray())names.append(alias.toString());
-        summary<<">"+names.join(", ")<<query["sequence"].toString();
-        if(summary.size()>=200){summary<<"Further queries are available in the job file.";break;}
+        queryText<<">"+names.join(", ")<<query["sequence"].toString();
+        if(queryText.size()>=200){queryText<<"Further queries are available in the job file.";break;}
       }
-      jobDetails->setPlainText(summary.join('\n'));
+      jobDetails->setPlainText(queryText.join('\n'));
     }catch(const std::exception& e){jobDetails->setPlainText(QString::fromUtf8(e.what()));}
   }
   void load_job(const QString& path,bool retrieveOnly=false) {

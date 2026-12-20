@@ -270,12 +270,16 @@ public:
         header->setSectionResizeMode(QHeaderView::Interactive);
         header->setSectionResizeMode(flexible,QHeaderView::Fixed);
         table_->viewport()->installEventFilter(this);
+        // Fitting the table can change its viewport and scrollbar ranges.
+        // Handle those signals after Qt finishes the current geometry update.
+        refit_.setSingleShot(true);
+        connect(&refit_,&QTimer::timeout,this,[this]{fit();});
         connect(header,&QHeaderView::sectionResized,this,[this](int column,int,int){
-            if(column!=flexible_)fit();
+            if(column!=flexible_)refit_.start();
         });
         if(fitRows_) {
-            connect(table_->horizontalScrollBar(),&QScrollBar::rangeChanged,this,[this]{fit();});
-            connect(table_->model(),&QAbstractItemModel::rowsRemoved,this,[this]{fit();});
+            connect(table_->horizontalScrollBar(),&QScrollBar::rangeChanged,this,[this]{refit_.start();});
+            connect(table_->model(),&QAbstractItemModel::rowsRemoved,this,[this]{refit_.start();});
         }
     }
     void initialize() {
@@ -289,23 +293,30 @@ public:
     }
 protected:
     bool eventFilter(QObject*,QEvent* event) override {
-        if(event->type()==QEvent::Resize)fit();
+        if(event->type()==QEvent::Resize)refit_.start();
         return false;
     }
 private:
     void fit() {
         auto* header=table_->horizontalHeader();
-        const int remaining=table_->viewport()->width()-header->length()+table_->columnWidth(flexible_);
-        table_->setColumnWidth(flexible_,std::max(header->sectionSizeHint(flexible_)+6,remaining));
+        const int viewportWidth=table_->viewport()->width();
+        const int otherColumns=header->length()-table_->columnWidth(flexible_);
+        const int width=std::max(header->sectionSizeHint(flexible_)+6,viewportWidth-otherColumns);
+        table_->setColumnWidth(flexible_,width);
         if(!fitRows_)return;
+
         int height=header->sizeHint().height()+2*table_->frameWidth();
         for(int i=0;i<std::min(5,table_->model()->rowCount());++i)height+=table_->rowHeight(i);
-        if(table_->horizontalScrollBar()->maximum()>0)height+=table_->horizontalScrollBar()->sizeHint().height();
-        if(table_->minimumHeight()!=height)table_->setFixedHeight(height);
+        const auto* horizontal=table_->horizontalScrollBar();
+        if(horizontal->maximum()>0 || otherColumns+width>viewportWidth)
+            height+=horizontal->sizeHint().height();
+        if(table_->minimumHeight()!=height || table_->maximumHeight()!=height)
+            table_->setFixedHeight(height);
     }
     QTableView* table_;
     int flexible_;
     bool fitRows_;
+    QTimer refit_;
 };
 
 QPushButton* copy_button(QTableView* table,const QString& name) {

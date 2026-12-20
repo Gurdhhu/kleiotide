@@ -1,3 +1,4 @@
+#include "gui/preview_table.hpp"
 #include "gui/quality_dialog.hpp"
 #include "gui/main_window.hpp"
 #include "gui/alignment_view.hpp"
@@ -22,6 +23,15 @@ namespace kleiotide {
 namespace {
 QString text(const std::string& value){return QString::fromUtf8(value.data(),static_cast<qsizetype>(value.size()));}
 struct PreviewResult {QualityPlan plan;QString error;};
+class SequenceItem final : public QTableWidgetItem {
+public:
+    SequenceItem(const QString& label,const QString& name):QTableWidgetItem(label){
+        setData(Qt::UserRole,name);
+    }
+    bool operator<(const QTableWidgetItem& other) const override {
+        return data(Qt::UserRole).toString().compare(other.data(Qt::UserRole).toString(),Qt::CaseInsensitive)<0;
+    }
+};
 class QualityDialog final:public QDialog {
 public:
     QualityDialog(std::shared_ptr<Document> source,std::vector<SequenceId> selected,QualityOperation operation,QWidget* parent)
@@ -36,8 +46,14 @@ public:
             "Scoring: arithmetic mean Phred Q. Keep the interval from the first through the last complete window meeting the threshold; internal low-quality islands remain. Trimmed calls become open gaps (~), preserving every column and existing gap states. Rows without a passing window are left unchanged.":
             "Only calls strictly below the threshold become N (n for lowercase calls). Existing N/n and all gap states keep their positions. Original trace signals and quality values are never changed.",this);policy->setWordWrap(true);layout->addWidget(policy);
         auto* protectedPolicy=new QLabel("Calls without usable Q are always retained. By default, substituted symbols are protected too. Trimming expands its retained interval to include protected calls; each passing window needs Q for every non-gap symbol. No selection does not imply all sequences.",this);protectedPolicy->setWordWrap(true);if(!trim)protectedPolicy->setText("Calls without usable Q and, by default, substituted symbols are left unchanged. Inserted calls never acquire a measured Q. No selection does not imply all sequences.");layout->addWidget(protectedPolicy);
-        auto* rules=new QToolButton(this);rules->setText("Quality calculation rules");rules->setCheckable(true);rules->setArrowType(Qt::RightArrow);rules->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);layout->insertWidget(1,rules,0,Qt::AlignLeft);policy->hide();protectedPolicy->hide();connect(rules,&QToolButton::toggled,this,[rules,policy,protectedPolicy](bool on){policy->setVisible(on);protectedPolicy->setVisible(on);rules->setArrowType(on?Qt::DownArrow:Qt::RightArrow);});scope_->setToolTip("Choose selected names or all sequences with linked traces.");threshold_->setToolTip("Minimum original Phred quality to retain; larger values are stricter.");window_->setToolTip("Number of non-gap calls in each quality averaging window.");edited_->setToolTip("Use the linked original call quality for substituted symbols; inserted calls have no quality.");
-        table_=new QTableWidget(this);table_->setObjectName("qualityPreview");table_->setColumnCount(10);table_->setHorizontalHeaderLabels({"Sequence","Result","Calls","Q used","No Q","Edited protected","Changed","Trim left","Trim right","Retained calls"});table_->setEditTriggers(QAbstractItemView::NoEditTriggers);table_->setSelectionBehavior(QAbstractItemView::SelectRows);table_->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);table_->horizontalHeader()->setSectionResizeMode(0,QHeaderView::Interactive);table_->setColumnWidth(0,190);table_->horizontalHeader()->setSectionResizeMode(1,QHeaderView::Stretch);for(int c=7;c<10;++c)table_->setColumnHidden(c,!trim);layout->addWidget(table_,1);
+        auto* rules=new QToolButton(this);rules->setText("Quality calculation rules");rules->setCheckable(true);rules->setArrowType(Qt::RightArrow);rules->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);layout->insertWidget(2,rules,0,Qt::AlignLeft);policy->hide();protectedPolicy->hide();connect(rules,&QToolButton::toggled,this,[rules,policy,protectedPolicy](bool on){policy->setVisible(on);protectedPolicy->setVisible(on);rules->setArrowType(on?Qt::DownArrow:Qt::RightArrow);});scope_->setToolTip("Choose selected names or all sequences with linked traces.");threshold_->setToolTip("Minimum original Phred quality to retain; larger values are stricter.");window_->setToolTip("Number of non-gap calls in each quality averaging window.");edited_->setToolTip("Use the linked original call quality for substituted symbols; inserted calls have no quality.");
+        table_=new QTableWidget(this);table_->setObjectName("qualityPreview");table_->setColumnCount(10);table_->setHorizontalHeaderLabels({"Sequence","Result","Calls","Q used","No Q","Edited protected","Changed","Trim left","Trim right","Retained calls"});table_->setEditTriggers(QAbstractItemView::NoEditTriggers);table_->setSelectionBehavior(QAbstractItemView::SelectRows);for(int c=7;c<10;++c)table_->setColumnHidden(c,!trim);
+        table_->horizontalHeader()->setSortIndicator(-1,Qt::AscendingOrder);
+        table_->setSortingEnabled(true);
+        using enum ColumnWidth;
+        size_preview_columns(table_,{Fill,Contents,Heading,Heading,Heading,Heading,Heading,
+                                     Heading,Heading,Heading});
+        layout->addWidget(table_,1);
         status_=new QLabel(this);status_->setObjectName("qualityStatus");status_->setWordWrap(true);layout->addWidget(status_);
         auto* buttons=new QDialogButtonBox(QDialogButtonBox::Apply|QDialogButtonBox::Cancel,this);layout->addWidget(buttons);apply_=buttons->button(QDialogButtonBox::Apply);apply_->setObjectName("qualityApply");preview_=buttons->addButton("Preview",QDialogButtonBox::ActionRole);preview_->setObjectName("qualityPreviewButton");preview_->setDefault(true);cancel_=buttons->button(QDialogButtonBox::Cancel);
         connect(buttons,&QDialogButtonBox::rejected,this,&QualityDialog::reject);connect(preview_,&QPushButton::clicked,this,[this]{preview();});
@@ -61,11 +77,14 @@ private:
             auto result=watcher->result();watcher->deleteLater();running_=false;for(auto* widget:std::array<QWidget*,4>{scope_,threshold_,window_,edited_})widget->setEnabled(true);preview_->setEnabled(true);
             if(closing_){QDialog::reject();return;}
             if(!result.error.isEmpty()){status_->setText(result.error);return;}
-            plan_=std::move(result.plan);table_->setRowCount(static_cast<int>(plan_->rows.size()));
+            plan_=std::move(result.plan);table_->setSortingEnabled(false);table_->setRowCount(static_cast<int>(plan_->rows.size()));
             for(std::size_t i=0;i<plan_->rows.size();++i){const auto& row=plan_->rows[i];const auto retained=row.calls?QString("%1–%2").arg(row.keepBegin+1).arg(row.keepEnd):QString("—");
                 const QString values[]={QString("%1. %2").arg(row.row).arg(text(row.name)),text(row.status),QString::number(row.calls),QString::number(row.scored),QString::number(row.missingQ),QString::number(row.protectedEdited),QString::number(row.changed),QString::number(row.trimLeft),QString::number(row.trimRight),retained};
-                for(int c=0;c<10;++c){auto* item=new QTableWidgetItem(values[c]);item->setToolTip(values[c]);table_->setItem(static_cast<int>(i),c,item);}
+                for(int c=0;c<10;++c){QTableWidgetItem* item=c==0?new SequenceItem(values[c],text(row.name)):new QTableWidgetItem(values[c]);
+                    if(c>=2 && c<=8)item->setData(Qt::DisplayRole,values[c].toULongLong());
+                    item->setToolTip(values[c]);table_->setItem(static_cast<int>(i),c,item);}
             }
+            table_->setSortingEnabled(true);
             status_->setText(QString("%1 of %2 trace-linked rows will change · %3 symbols · %4 ineligible rows ignored. Counts and retained intervals use current non-gap symbols; original signals/Q remain intact.").arg(plan_->changedRows).arg(plan_->eligibleRows).arg(plan_->changedSymbols).arg(plan_->ignoredRows));apply_->setEnabled(plan_->changedRows!=0);
         });
         watcher->setFuture(QtConcurrent::run([source,selected,settings,cancel]{PreviewResult result;try{result.plan=plan_trace_quality(*source,settings,selected,[cancel]{return cancel->load();});}catch(const std::exception& e){result.error=QString::fromUtf8(e.what());}return result;}));

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.31.10 — testing
+
+- Use square peak navigation buttons with narrower, offset peaks and arrows beside them. Keep trace icon colors consistent across themes and use the same close button in all four panels.
+- Fit and sort the BLAST and sequence preview tables. Open completed BLAST jobs with a double-click or Enter, and copy the representative selection preview as TSV.
+- Calculate the similarity order preview automatically and use any supported distance method for the selected molecule.
+- Resize both rename columns proportionally, left-align partition names in coverage tables, and group the Editing mode submenu under its own separator.
+- Move the original-Q option above the rules in both trace quality dialogs and resolve the two reported MSVC shadowing warnings.
+
 ## 0.31.9 — testing
 
 - Review merge conflicts alongside stacked source chromatograms. A blue column marker follows the selected conflict. The consensus menu includes the combined IUPAC symbol even when quality favors a single base.

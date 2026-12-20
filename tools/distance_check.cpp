@@ -52,7 +52,34 @@ int main(int argc,char** argv){QCoreApplication::setAttribute(Qt::AA_DontUseNati
     stage=0;dialog(w,"pairwiseDistances",[&](QDialog& d){if(stage==0){combo(d,"distanceMolecule")->setCurrentIndex(1);need(combo(d,"distanceMethod")->count()==3,"Three protein models");combo(d,"distanceMethod")->setCurrentIndex(combo(d,"distanceMethod")->findData(static_cast<int>(DistanceMethod::Poisson)));stage=1;button(d,"distanceCalculate")->click();}else if(button(d,"distanceCopy")->isEnabled()){need(model(d)->rowCount()==2&&std::abs(cell(d,0,2).toDouble()-.287682072451781)<1e-11,"Protein Poisson result");d.reject();return true;}return false;});
     for(int report=1;report<4;++report){const char* commands[]={"","overallDistance","withinGroupDistance","betweenGroupDistance"};stage=0;dialog(w,commands[report],[&](QDialog& d){if(stage==0){stage=1;button(d,"distanceCalculate")->click();}else if(button(d,"distanceCopy")->isEnabled()){need(d.findChild<QLabel*>("distanceDispersionExplanation")->text().contains("independent pairs"),"Mean report explains naive SE");if(report==1){need(model(d)->rowCount()==1&&std::abs(cell(d,0,2).toDouble()-1./3)<1e-11&&cell(d,0,5)=="6"&&cell(d,0,6)=="4"&&std::abs(cell(d,0,3).toDouble()-.129099444873581)<1e-11&&std::abs(cell(d,0,4).toDouble()-.052704627669473)<1e-11,"Overall unique pairs and exclusions");}if(report==2){need(model(d)->rowCount()==3&&cell(d,0,2)=="0.25"&&cell(d,2,2)=="N/A"&&cell(d,0,3)=="N/A"&&cell(d,0,4)=="N/A","Within groups and singleton ungrouped");d.grab().save("validation/distance0211-groups.png");}if(report==3)need(model(d)->rowCount()==3&&cell(d,0,2)=="0.375"&&cell(d,0,5)=="4"&&std::abs(cell(d,0,3).toDouble()-.144337567297406)<1e-11&&std::abs(cell(d,0,4).toDouble()-.072168783648703)<1e-11,"Between-group cross pairs and dispersion");d.reject();return true;}return false;});}
     bool compositionDone=false;int compositionStage=0;QTimer compositionTimer;compositionTimer.setInterval(2);QObject::connect(&compositionTimer,&QTimer::timeout,&w,[&]{if(auto* d=w.findChild<QDialog*>("compositionDialog")){if(!compositionStage){compositionStage=1;button(*d,"compositionCalculate")->click();}else if(button(*d,"compositionCopy")->isEnabled()){button(*d,"compositionCopy")->click();need(QApplication::clipboard()->text().contains(QString("# Kleiotide version: ")+QString::fromLatin1(version)),"Composition Copy carries version");compositionTimer.stop();compositionDone=true;d->reject();}}});compositionTimer.start();action(w,"nucleotideComposition")->trigger();need(compositionDone,"Composition version workflow");
-    for(bool apply:{false,true}){stage=0;dialog(w,"sortSimilarity",[&](QDialog& d){if(stage==0){stage=1;button(d,"distanceCalculate")->click();}else if(button(d,"similarityApply")->isEnabled()){need(model(d)->rowCount()==8&&cell(d,2,1)=="d"&&cell(d,3,1)=="c"&&cell(d,5,1)=="mask","Chain preview and fixed masks");d.grab().save("validation/distance0211-similarity.png");if(apply)button(d,"similarityApply")->click();else d.reject();return true;}return false;},true);need(w.current_document().rows()[2].name==(apply?"d":"c"),"Preview cancellation / apply");}
+    for(bool apply:{false,true}){
+        stage=0;
+        dialog(w,"sortSimilarity",[&](QDialog& d){
+            auto* method=combo(d,"distanceMethod");
+            auto* applyOrder=button(d,"similarityApply");
+            if(stage==0){
+                need(method->count()==4 && method->isEnabled() &&
+                     method->currentData().toInt()==static_cast<int>(DistanceMethod::Differences),
+                     "Similarity defaults to observed differences and offers all nucleotide models");
+                need(!d.findChild<QPushButton*>("distanceCalculate") && !d.findChild<QPushButton*>("distanceCancel") &&
+                     !d.findChild<QWidget*>("distanceUngrouped"),"Automatic preview omits manual calculation and group controls");
+                stage=1;
+            }else if(stage==1 && applyOrder->isEnabled()){
+                need(model(d)->rowCount()==8&&cell(d,2,1)=="d"&&cell(d,3,1)=="c"&&cell(d,5,1)=="mask",
+                     "Automatic chain preview and fixed masks");
+                method->setCurrentIndex(method->findData(static_cast<int>(DistanceMethod::JukesCantor)));
+                need(!applyOrder->isEnabled(),"Changing the distance method invalidates the old order");
+                stage=2;
+            }else if(stage==2 && applyOrder->isEnabled()){
+                need(cell(d,2,1)=="d","Corrected distance refreshes the preview automatically");
+                d.grab().save("validation/distance0211-similarity.png");
+                if(apply)applyOrder->click();else d.reject();
+                return true;
+            }
+            return false;
+        },true);
+        need(w.current_document().rows()[2].name==(apply?"d":"c"),"Preview cancellation / apply");
+    }
     action(w,"&Undo")->trigger();need(w.current_document().rows()[2].name=="c","One sort Undo");action(w,"&Redo")->trigger();need(w.current_document().rows()[2].name=="d","Sort Redo");action(w,"&Undo")->trigger();need(w.current_document().sequence(1).groupId==1,"Groups retained");
     Document large;std::vector<Record> rows;for(int i=0;i<400;++i)rows.push_back({"row"+std::to_string(i),std::string(40000,'A')});large.load(std::move(rows));const auto largePath=temp.filePath("large.kleio");{std::ofstream out(largePath.toStdString(),std::ios::binary);write_session(out,large);}MainWindow cancelWindow;cancelWindow.show();cancelWindow.open_path(largePath);auto* cancelView=dynamic_cast<AlignmentView*>(cancelWindow.centralWidget());until(app,[&]{return cancelView->isEnabled()&&cancelWindow.current_document().rows().size()==400;});stage=0;const auto before=cancelWindow.current_document().state_id();dialog(cancelWindow,"overallDistance",[&](QDialog& d){if(stage==0){stage=1;button(d,"distanceCalculate")->click();button(d,"distanceCancel")->click();}else if(button(d,"distanceCalculate")->isEnabled()){need(!button(d,"distanceCopy")->isEnabled()&&d.findChild<QLabel*>("distanceStatus")->text().contains("cancel",Qt::CaseInsensitive),"Cancellation clears partial result");d.reject();return true;}return false;});need(cancelWindow.current_document().state_id()==before,"Cancellation preserves document");
     dialog(cancelWindow,"overallDistance",[&](QDialog& d){button(d,"distanceCalculate")->click();d.reject();return true;});need(cancelWindow.current_document().state_id()==before,"Close during running job cancels before destruction");

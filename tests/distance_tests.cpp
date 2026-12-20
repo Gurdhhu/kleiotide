@@ -47,6 +47,18 @@ run("Nearest-neighbor chain differs from fixed-reference ranking and preserves s
 run("Similarity ties prefer overlap, then stable input order; disconnected rows last",[]{
     Document d;d.load({{"a","AAAA"},{"short","AAAN"},{"long1","AAAA"},{"long2","AAAA"},{"zero","NNNN"}});auto r=similarity_order(d,{});need(r.order==std::vector<SequenceId>({1,3,4,2,5}),"Overlap and stable ties");DistanceOptions o;o.minimumSites=4;r=similarity_order(d,o);need(r.uncomparable==2&&r.order==std::vector<SequenceId>({1,3,4,2,5}),"No valid overlap rows at end");o.scope.selectedRows=true;o.scope.ids={2,3,4};r=similarity_order(d,o);need(r.order.front()==1&&r.order.back()==5&&r.order[1]==2,"Only eligible selected slots reordered, first eligible retained");
 });
+run("Similarity uses the selected distance method",[]{
+    Document d;
+    d.load({{"first","AAAAAAAA"},{"short","TNNNNNNN"},{"long","ATTAAAAA"}});
+    DistanceOptions options;
+    options.method=DistanceMethod::Differences;
+    need(similarity_order(d,options).order==std::vector<SequenceId>({1,2,3}),"Observed counts favor the short overlap");
+    options.method=DistanceMethod::PDistance;
+    need(similarity_order(d,options).order==std::vector<SequenceId>({1,3,2}),"p-distance normalizes overlap length");
+    options.method=DistanceMethod::JukesCantor;
+    const auto corrected=similarity_order(d,options);
+    need(corrected.order==std::vector<SequenceId>({1,3,2})&&corrected.uncomparable==1,"Saturated comparisons are unavailable");
+});
 run("Disconnected overlap components restart stably before no-comparison rows",[]{Document d;d.load({{"first","AA??"},{"second","AT??"},{"unknown","NNNN"},{"third","??GG"},{"fourth","??GA"}});DistanceOptions o;o.minimumSites=2;const auto order=similarity_order(d,o);need(order.order==std::vector<SequenceId>({1,2,4,5,3})&&order.uncomparable==1,"Stable component restart");});
 run("Cancellation, invalid inputs and quadratic memory bounds",[]{
     Document d;d.load({{"a","AAAA"},{"b","AAAT"}});const auto state=d.state_id();rejects([&]{calculate_distances(d,{},DistanceReport::Matrix,[]{return true;});});rejects([&]{similarity_order(d,{},[]{return true;});});need(d.state_id()==state,"Cancellation no mutation");DistanceOptions o;o.minimumSites=0;rejects([&]{calculate_distances(d,o,DistanceReport::Matrix);});o={};o.scope.selectedRows=true;rejects([&]{calculate_distances(d,o,DistanceReport::Matrix);});o.scope.ids={99};rejects([&]{calculate_distances(d,o,DistanceReport::Matrix);});o={};o.method=DistanceMethod::Poisson;rejects([&]{calculate_distances(d,o,DistanceReport::Matrix);});

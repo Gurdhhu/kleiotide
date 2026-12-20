@@ -17,6 +17,7 @@
 #include <QDir>
 #include <QFileDialog>
 #include <QLabel>
+#include <QKeyEvent>
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QPushButton>
@@ -128,12 +129,20 @@ int main(int argc,char** argv){QApplication::setAttribute(Qt::AA_DontUseNativeDi
         need(history->rowCount()==4,"Recent searches persist across sessions");
         history->selectRow(0);
         need(child<QPlainTextEdit>(*d,"blastJobDetails")->toPlainText().contains("query A"),"Saved query names");
-        child<QPushButton>(*d,"blastRetrieve")->click();
+        auto* retrieve=child<QPushButton>(*d,"blastRetrieve");
+        need(retrieve->isEnabled(),"Completed job can be retrieved");
+        QMetaObject::invokeMethod(history,"itemDoubleClicked",Qt::DirectConnection,
+                                  Q_ARG(QTableWidgetItem*,history->item(0,1)));
         need(tabs->currentIndex()==1 && child<QTableView>(*d,"blastResults")->model()->rowCount()==2 &&
              polls==previousPolls && records==previousRecords && submitted==beforeSubmit+1,
              "Retrieve completed results without a request");
         tabs->setCurrentIndex(2);
         need(history->isSortingEnabled(),"History supports sorting");
+        history->setFocus();
+        QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);
+        QApplication::sendEvent(history,&enter);
+        need(tabs->currentIndex()==1 && polls==previousPolls,"Enter retrieves the selected saved job offline");
+        tabs->setCurrentIndex(2);
         history->sortItems(7,Qt::AscendingOrder);
         history->selectRow(1);
         const auto removed=history->item(1,0)->data(Qt::UserRole).toString();
@@ -170,6 +179,38 @@ int main(int argc,char** argv){QApplication::setAttribute(Qt::AA_DontUseNativeDi
  else if(stage==2&&child<QPushButton>(*d,"traceLinkApply")->isEnabled()){auto* table=child<QTableView>(*d,"traceAssignments");need(table->model()->index(0,2).data().toString()=="Forward"&&table->model()->index(1,3).data().toString().startsWith("Perfect (overlap "),"Trace orientation/quality preview");if(argc>1)d->grab().save(QString::fromLocal8Bit(argv[1])+"/trace_link.png");stage=3;traces.stop();child<QPushButton>(*d,"traceLinkApply")->click();}
  }catch(const std::exception& e){failure=e.what();traces.stop();if(auto* d=qobject_cast<QDialog*>(QApplication::activeModalWidget()))d->reject();}});traces.start();need(link_trace_dialog(source,{1,2},nullptr)&&stage==3&&failure.isEmpty(),qPrintable(failure.isEmpty()?"Trace apply":failure));need(source->sequence(1).trace->original==source->sequence(2).trace->original,"Many-to-one original evidence");source->undo();need(source->state_id()==before&&!source->sequence(1).trace&&!source->sequence(2).trace,"One Undo restores both rows");
  // Per-row Add must use a single-file picker and assign only that row.
- expectSingle=true;stage=0;deadline.restart();QTimer single;single.setInterval(5);QObject::connect(&single,&QTimer::timeout,[&]{try{need(deadline.elapsed()<10000,"Single AB1 workflow timeout");auto* d=qobject_cast<QDialog*>(QApplication::activeModalWidget());if(!d||d->objectName()!="traceLinkDialog")return;if(stage==0){stage=1;need(child<QPushButton>(*d,"traceLinkAdd")->text().startsWith("Batch add"),"First batch step is prominent");auto* table=child<QTableView>(*d,"traceAssignments");QMetaObject::invokeMethod(table,"clicked",Qt::DirectConnection,Q_ARG(QModelIndex,table->model()->index(0,5)));}else if(stage==1&&child<QPushButton>(*d,"traceLinkApply")->isEnabled()){need(sawSingle,"Single-file dialog inspected");auto* table=child<QTableView>(*d,"traceAssignments");need(table->model()->index(0,4).data().toString().startsWith("Manual assignment")&&table->model()->index(1,1).data().toString().contains("Unassigned"),"Per-row import assigns only the chosen row");stage=2;single.stop();d->reject();}}catch(const std::exception& e){failure=e.what();single.stop();if(auto* d=qobject_cast<QDialog*>(QApplication::activeModalWidget()))d->reject();}});single.start();link_trace_dialog(source,{1,2},nullptr);need(stage==2&&failure.isEmpty(),qPrintable(failure));expectSingle=false;
+ expectSingle=true;
+ stage=0;
+ deadline.restart();
+ QTimer single;
+ single.setInterval(5);
+ QObject::connect(&single,&QTimer::timeout,[&]{
+    auto* d=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+    if(!d||d->objectName()!="traceLinkDialog")return;
+    try {
+       need(deadline.elapsed()<10000,"Single AB1 workflow timeout");
+       auto* table=child<QTableView>(*d,"traceAssignments");
+       if(stage==0){
+          stage=1;
+          need(child<QPushButton>(*d,"traceLinkAdd")->text().startsWith("Batch add"),"First batch step is prominent");
+          table->sortByColumn(0,Qt::DescendingOrder);
+          need(table->model()->index(0,0).data().toString()=="query B","Assignments sort by sequence name");
+          QMetaObject::invokeMethod(table,"clicked",Qt::DirectConnection,Q_ARG(QModelIndex,table->model()->index(0,5)));
+       }else if(stage==1&&child<QPushButton>(*d,"traceLinkApply")->isEnabled()){
+          need(sawSingle,"Single-file dialog inspected");
+          need(table->model()->index(0,0).data().toString()=="query B" &&
+               table->model()->index(0,4).data().toString().startsWith("Manual assignment") &&
+               table->model()->index(1,1).data().toString().contains("Unassigned"),
+               "Per-row import assigns only the selected source row in a sorted view");
+          stage=2;
+          single.stop();
+          d->reject();
+       }
+    }catch(const std::exception& e){failure=e.what();single.stop();d->reject();}
+ });
+ single.start();
+ link_trace_dialog(source,{1,2},nullptr);
+ need(stage==2&&failure.isEmpty(),qPrintable(failure));
+ expectSingle=false;
  std::cout<<"PASS loopback BLAST nucleotide submission, whitespace WAITING/poll/metadata, numbering/dedup/read-only source; stop monitoring, multi-job resume, offline retrieval, automatic history cleanup, missing-email warning, failed RID, pending monitoring limits, live countdown, saved defaults; filename-first one-click trace dropdown, reasons/unattempted state, shared assignment, async mapping, Apply/history and per-row single-file selection\n";
 }catch(const std::exception& e){std::cerr<<"FAIL "<<e.what()<<'\n';return 1;}}

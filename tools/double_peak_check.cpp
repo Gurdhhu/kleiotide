@@ -18,6 +18,8 @@
 #include <QFile>
 #include <QFileDialog>
 #include <QLineEdit>
+#include <QLabel>
+#include <QImage>
 #include <QMenu>
 #include <QPushButton>
 #include <QSpinBox>
@@ -137,6 +139,33 @@ int main(int argc, char** argv) {
         auto* view = dynamic_cast<AlignmentView*>(window.centralWidget());
         require(view, "Alignment view");
         view->navigate_to_cell(1,0);
+        auto* next=child<QPushButton>(window,"nextDoublePeak");
+        auto* previous=child<QPushButton>(window,"previousDoublePeak");
+        require(next->width()==next->height() && previous->size()==next->size(),"Square navigation buttons");
+        child<QAction>(window,"residuePalette.seaview")->trigger();
+        const auto colors=palette_colors(ResiduePalette::SeaView);
+        const auto colorPixels=[](const QIcon& icon,const QSize& size,QIcon::Mode mode,const QColor& color) {
+            const auto bitmap=icon.pixmap(size,3.0,mode).toImage();
+            int count=0;
+            for(int y=0;y<bitmap.height();++y)
+                for(int x=0;x<bitmap.width();++x)
+                    if(bitmap.pixelColor(x,y)==color)++count;
+            return count;
+        };
+        auto* traceToggle=child<QAction>(window,"chromatogramView");
+        auto* dark=child<QAction>(window,"darkModeToggle");
+        for(int theme=0;theme<2;++theme) {
+            for(auto mode:{QIcon::Normal,QIcon::Disabled}) {
+                for(auto* button:{next,previous}) {
+                    require(colorPixels(button->icon(),button->iconSize(),mode,colors[1])>0 &&
+                            colorPixels(button->icon(),button->iconSize(),mode,colors[3])>0,
+                            "Navigation icons preserve the SeaView palette in both themes and states");
+                }
+                require(colorPixels(traceToggle->icon(),QSize(20,20),mode,colors[3])>0,
+                        "Toolbar trace icon preserves the SeaView palette");
+            }
+            dark->trigger();
+        }
         child<QPushButton>(window,"nextDoublePeak")->click();
         require(view->fragment() && view->fragment()->start==2 && view->fragment()->width==1,
                 "Next double peak selects a triple-peak cell");
@@ -164,7 +193,10 @@ int main(int argc, char** argv) {
             modal=dialog->windowHandle()->modality()==Qt::WindowModal;
             auto* exclude=dialog->findChild<QCheckBox*>();
             auto fields=dialog->findChildren<QSpinBox*>();
-            initial=exclude && !exclude->isChecked() && fields.size()==2 &&
+            bool includesTwo=false;
+            for(const auto* label:dialog->findChildren<QLabel*>())
+                includesTwo|=label->text().startsWith("Includes calls with two to four peaks.");
+            initial=includesTwo && exclude && !exclude->isChecked() && fields.size()==2 &&
                     fields[0]->value()==60 && fields[1]->value()==20;
             if(initial) {
                 exclude->setChecked(true);
@@ -190,7 +222,8 @@ int main(int argc, char** argv) {
         require(remembered,"User navigation preferences are shared with an open session");
         other.close();
         for(const auto& [button,action]:{std::pair{"traceClose","chromatogramView"},
-                std::pair{"overviewClose","alignmentOverviewView"},std::pair{"translationClose","translationToggle"}}) {
+                std::pair{"overviewClose","alignmentOverviewView"},std::pair{"translationClose","translationToggle"},
+                std::pair{"motifClose","motifSearchToggle"}}) {
             auto* toggle=child<QAction>(window,action);
             if(!toggle->isChecked())toggle->trigger();
             child<QToolButton>(window,button)->click();

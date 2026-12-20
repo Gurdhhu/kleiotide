@@ -11,6 +11,18 @@ ctest --test-dir build -C Release --output-on-failure
 
 On Windows the script tools/windows/validate.ps1 can configure/build/test with a specified QtRoot. GUI tests use disposable data and loopback HTTP, never NCBI. Optional installed BLAST+ validation sets KLEIOTIDE_TEST_REAL_BLAST=1 before running kleiotide_local_blast_check. Use isolated test preferences and synthetic/public inputs for external-tool tests.
 
+## 0.31.10 focused acceptance
+
+1. Open a chromatogram. Check the square previous and next peak buttons at your usual display scaling. The arrows sit beside the peaks. Switch between SeaView, Kleio and a custom palette in both themes. Check that the peak colors in the navigation buttons and the toolbar chromatogram icon survive theme changes, including when those buttons are disabled. Check that the settings dialog says “Includes calls with two to four peaks.”
+2. Close motif search using its × and reopen it from the toolbar. Compare the close button with the trace, overview and translation panels. Check the separator above **Edit → Editing mode**.
+3. In Recent BLAST searches, check column widths with a long query name, a long server status and elapsed time. Resize the window and drag a column divider. Retrieve a completed job with a double-click and with Enter. Repeat on a paused job and check that it stays paused. Verify the default widths and sorting in NCBI and local BLAST results.
+4. Sort the import groups and representative previews by different columns. Narrow both dialogs until the flexible column reaches its heading width and a scrollbar appears. Copy the representative table and confirm the copied rows follow the visible sort order. Then apply and verify the intended group assignments and selection.
+5. Sort a trace-link preview before using both the AB1 dropdown and per-row **Add AB1…**. Verify that each assignment goes to the intended sequence after sorting. In both translation previews, sort by Stops, change the reading frame and verify that the names, amino acids and counts stay on the correct rows.
+6. Open similarity sorting and wait for the preview. Switch to a corrected nucleotide model and then to a protein model with protein rows present. Change the minimum overlap and check the new preview. Try Close during calculation and apply a completed order, then Undo.
+7. In both quality dialogs, check that the original-Q checkbox appears above the rules button. Sort by a numeric column, change the parameters and verify the refreshed preview and applied edits. Resize the rename preview and drag either divider. Check that both names remain readable and that subsequent window resizing scales the columns proportionally.
+8. Give a partition a long name and view the coverage preview in both partition dialogs. Narrow its column until the end of the name is clipped. Check that the beginning remains visible.
+9. Build the Windows RC1 installer and run release-check with the MSVC kit. Check for the two previously reported shadowing warnings. On Debian 13, install the package, launch from the desktop and verify **Open With**.
+
 ## 0.31.9 focused acceptance
 
 1. Open two sessions with different themes. Check that **Dark mode** is first in View, has its icon and follows the toolbar. Close the trace viewer, alignment overview and translation panel with × and reopen each from its usual control.

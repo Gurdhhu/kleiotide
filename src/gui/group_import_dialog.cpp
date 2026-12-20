@@ -1,3 +1,4 @@
+#include "gui/preview_table.hpp"
 #include "gui/file_output.hpp"
 #include "gui/groups_dialog.hpp"
 #include "core/group_import.hpp"
@@ -58,7 +59,10 @@ public:
         auto* mapping=new QFormLayout;sequenceColumn_=new QComboBox(this);sequenceColumn_->setObjectName("groupImportSequenceColumn");groupColumn_=new QComboBox(this);groupColumn_->setObjectName("groupImportGroupColumn");
         for(auto* combo:{sequenceColumn_,groupColumn_}){combo->addItems({"Column 1","Column 2"});combo->setEnabled(false);combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);combo->setMinimumContentsLength(24);}
         groupColumn_->setCurrentIndex(1);mapping->addRow("Sequence name column",sequenceColumn_);mapping->addRow("Group name column",groupColumn_);layout->addLayout(mapping);
-        model_=new ImportModel(this);auto* table=new QTableView(this);table->setObjectName("groupImportPreview");table->setModel(model_);table->setEditTriggers(QAbstractItemView::NoEditTriggers);table->setSelectionBehavior(QAbstractItemView::SelectRows);table->setAlternatingRowColors(true);table->setWordWrap(false);table->verticalHeader()->setDefaultSectionSize(24);table->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);table->horizontalHeader()->setStretchLastSection(true);table->setColumnWidth(0,60);table->setColumnWidth(1,280);table->setColumnWidth(2,180);layout->addWidget(table,1);
+        model_=new ImportModel(this);auto* table=new QTableView(this);table->setObjectName("groupImportPreview");table->setModel(model_);table->setEditTriggers(QAbstractItemView::NoEditTriggers);table->setSelectionBehavior(QAbstractItemView::SelectRows);table->setAlternatingRowColors(true);table->setWordWrap(false);table->verticalHeader()->setDefaultSectionSize(24);sort_preview_table(table);
+        using enum ColumnWidth;
+        size_preview_columns(table,{Contents,Fill,Contents,Contents});
+        layout->addWidget(table,1);
         summary_=new QLabel(this);summary_->setObjectName("groupImportSummary");summary_->setWordWrap(true);summary_->setTextFormat(Qt::PlainText);layout->addWidget(summary_);
         auto* buttons=new QDialogButtonBox(QDialogButtonBox::Apply|QDialogButtonBox::Cancel,this);layout->addWidget(buttons);apply_=buttons->button(QDialogButtonBox::Apply);apply_->setObjectName("groupImportApply");apply_->setEnabled(false);
         debounce_=new QTimer(this);debounce_->setSingleShot(true);debounce_->setInterval(200);connect(debounce_,&QTimer::timeout,this,[this]{start();});

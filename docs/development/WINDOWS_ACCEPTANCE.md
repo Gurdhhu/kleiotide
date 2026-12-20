@@ -2,9 +2,24 @@
 
 This record summarizes reported native testing; it is distinct from automated fixture results. Tests not expressly reported remain unestablished.
 
+## 0.31.10 RC 2 testing
+
+Native Windows acceptance is pending. See the [focused checklist](TESTING.md#03110-focused-acceptance).
+
+## 0.31.10 RC 1 testing
+
+Windows x64 with Qt 6.5.3 and MSVC 2022 compiled and linked the application and
+test executables. The release target passed 53 of 54 tests. The merge check
+failed at the placement table height assertion, so the installer step did not run.
+
 ## 0.31.9 RC 1 testing
 
-Native Windows acceptance is pending. See the [focused checklist](TESTING.md#0319-focused-acceptance).
+All 54 release tests and the Windows portions of the eight focused checks passed
+on the Windows x64 laptop. The tester confirmed independent session dialogs,
+panel controls, peak settings, merge layouts and traces, BLAST job management
+and the Windows installer build. MSVC reported C4456 in the alignment view and
+C4458 in the BLAST dialog. Debian installation and desktop integration were
+outside this run.
 
 ## 0.31.8 RC 1 testing
 

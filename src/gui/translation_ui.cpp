@@ -1,3 +1,4 @@
+#include "gui/preview_table.hpp"
 #include "gui/translation_ui.hpp"
 #include "gui/panel_close.hpp"
 #include "gui/file_output.hpp"
@@ -362,13 +363,65 @@ void TranslationUI::add_dialog(bool compact){if(w_->busy_)return;auto ids=w_->vi
     const auto part=choose_scope();
     if (!part && !w_->document_->partitions().empty()) return;
     const auto bounds=part?std::optional(w_->document_->partition_range(*part)):std::nullopt;
-    QDialog dialog(w_);dialog.setObjectName("translationDialog");dialog.setWindowTitle(compact?"Translate to protein window":"Add translated sequences");dialog.resize(710,480);QVBoxLayout layout(&dialog);QFormLayout form;auto dialogSettings=get_settings(part);QComboBox code(&dialog);code.setObjectName("translationDialogCode");fill_codes(&code,dialogSettings);QComboBox frame(&dialog);frame.setObjectName("translationDialogFrame");frame.addItems({"1","2","3"});frame.setCurrentIndex(static_cast<int>(dialogSettings.frame)-1);QCheckBox annotations("Use manual coding annotations",&dialog);annotations.setChecked(!dialogSettings.regions.empty());annotations.setEnabled(!dialogSettings.regions.empty());form.addRow("Genetic code",&code);form.addRow("Reading frame",&frame);form.addRow(&annotations);layout.addLayout(&form);QLabel description(compact?"A new window will contain compact protein sequences; nucleotide data stay in this window.":"Independent protein snapshots will be placed directly below their source sequences. Single-letter amino acids are centered in each codon, surrounded by ordinary editable gaps. Source groups are inherited; traces remain linked only to nucleotide sequences.",&dialog);description.setWordWrap(true);layout.addWidget(&description);QLabel stats(&dialog);stats.setObjectName("translationPreviewStats");stats.setWordWrap(true);layout.addWidget(&stats);QTableWidget table(static_cast<int>(ids.size()),4,&dialog);table.setHorizontalHeaderLabels({"Source sequence","Translated name","AA preview","Stops"});table.horizontalHeader()->setSectionResizeMode(0,QHeaderView::Stretch);table.horizontalHeader()->setSectionResizeMode(1,QHeaderView::Stretch);table.horizontalHeader()->setSectionResizeMode(2,QHeaderView::Stretch);table.setColumnWidth(3,55);table.setEditTriggers(QAbstractItemView::NoEditTriggers);for(std::size_t i=0;i<ids.size();++i)table.setItem(static_cast<int>(i),0,new QTableWidgetItem(QString::fromStdString(w_->document_->sequence(ids[i]).name)));layout.addWidget(&table);QDialogButtonBox buttons(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);buttons.button(QDialogButtonBox::Ok)->setText(compact?"Open protein window":"Add translations");layout.addWidget(&buttons);std::unique_ptr<TranslationScan> preview;std::optional<TranslationResult> ready;QTimer timer(&dialog);timer.setInterval(0);const auto source=w_->document_;const auto content=source->content_id();
+    QDialog dialog(w_);dialog.setObjectName("translationDialog");dialog.setWindowTitle(compact?"Translate to protein window":"Add translated sequences");dialog.resize(710,480);QVBoxLayout layout(&dialog);QFormLayout form;auto dialogSettings=get_settings(part);QComboBox code(&dialog);code.setObjectName("translationDialogCode");fill_codes(&code,dialogSettings);QComboBox frame(&dialog);frame.setObjectName("translationDialogFrame");frame.addItems({"1","2","3"});frame.setCurrentIndex(static_cast<int>(dialogSettings.frame)-1);QCheckBox annotations("Use manual coding annotations",&dialog);annotations.setChecked(!dialogSettings.regions.empty());annotations.setEnabled(!dialogSettings.regions.empty());form.addRow("Genetic code",&code);form.addRow("Reading frame",&frame);form.addRow(&annotations);layout.addLayout(&form);QLabel description(compact?"A new window will contain compact protein sequences; nucleotide data stay in this window.":"Independent protein snapshots will be placed directly below their source sequences. Single-letter amino acids are centered in each codon, surrounded by ordinary editable gaps. Source groups are inherited; traces remain linked only to nucleotide sequences.",&dialog);description.setWordWrap(true);layout.addWidget(&description);QLabel stats(&dialog);stats.setObjectName("translationPreviewStats");stats.setWordWrap(true);layout.addWidget(&stats);QTableWidget table(static_cast<int>(ids.size()),4,&dialog);table.setHorizontalHeaderLabels({"Source sequence","Translated name","AA preview","Stops"});table.setObjectName("translationPreviewTable");
+    using enum ColumnWidth;
+    size_preview_columns(&table,{DoubleHeading,DoubleHeading,Fill,Heading});
+    table.horizontalHeader()->setSortIndicator(-1,Qt::AscendingOrder);
+    table.setEditTriggers(QAbstractItemView::NoEditTriggers);for(std::size_t i=0;i<ids.size();++i)table.setItem(static_cast<int>(i),0,new QTableWidgetItem(QString::fromStdString(w_->document_->sequence(ids[i]).name)));layout.addWidget(&table);QDialogButtonBox buttons(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);buttons.button(QDialogButtonBox::Ok)->setText(compact?"Open protein window":"Add translations");layout.addWidget(&buttons);std::unique_ptr<TranslationScan> preview;std::optional<TranslationResult> ready;QTimer timer(&dialog);timer.setInterval(0);const auto source=w_->document_;const auto content=source->content_id();
+    table.setSortingEnabled(true);
+    // Title and preview cells are populated in source order before sorting.
     std::function<void()> restart;restart=[&]{
         if(code.currentData().toInt()==-1){
             {QSignalBlocker blocker(code);code.setCurrentIndex(code.findData(dialogSettings.code));}
             QTimer::singleShot(0,&dialog,[&]{if(auto custom=edit_custom_code(&dialog,dialogSettings)){dialogSettings.custom=std::move(custom);dialogSettings.code=0;fill_codes(&code,dialogSettings);}restart();});return;
         }
         dialogSettings.code=code.currentData().toUInt();code.setToolTip(code.currentData(Qt::ToolTipRole).toString());ready.reset();buttons.button(QDialogButtonBox::Ok)->setEnabled(false);stats.setText("Calculating translation…");auto s=dialogSettings;s.code=code.currentData().toUInt();s.frame=static_cast<unsigned>(frame.currentIndex()+1);if(!annotations.isChecked())s.regions.clear();try{preview=std::make_unique<TranslationScan>(*source,s,ids,bounds);timer.start();}catch(const std::exception& e){stats.setText(QString::fromUtf8(e.what()));}};
-    connect(&timer,&QTimer::timeout,&dialog,[&]{try{QElapsedTimer elapsed;elapsed.start();while(elapsed.elapsed()<4){if(preview->step(*source,2048)){ready=preview->result();preview.reset();timer.stop();stats.setText(summary(*ready));std::set<std::string> names;for(const auto& r:source->rows())names.insert(r.name);for(std::size_t i=0;i<ready->rows.size();++i){std::size_t stops=0;QString aas;const auto& row=ready->rows[i];for(auto c:row.calls)stops+=(c.flags&DefiniteStop)!=0;for(std::size_t j=0;j<std::min<std::size_t>(30,row.calls.size());++j)aas+=QChar::fromLatin1(row.calls[j].amino);if(row.calls.size()>30)aas+="…";auto base=source->sequence(row.id).name+"_TRANSLATED",name=base;for(unsigned n=2;names.contains(name);++n)name=base+"_"+std::to_string(n);names.insert(name);table.setItem(static_cast<int>(i),1,new QTableWidgetItem(QString::fromStdString(name)));table.setItem(static_cast<int>(i),2,new QTableWidgetItem(aas));table.setItem(static_cast<int>(i),3,new QTableWidgetItem(QString::number(stops)));}buttons.button(QDialogButtonBox::Ok)->setEnabled(!ready->map.phaseErrors&&!ready->map.codons.empty());break;}}}catch(const std::exception& e){timer.stop();stats.setText(QString::fromUtf8(e.what()));}});connect(&code,&QComboBox::currentIndexChanged,&dialog,restart);connect(&frame,&QComboBox::currentIndexChanged,&dialog,restart);connect(&annotations,&QCheckBox::toggled,&dialog,restart);connect(&buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);connect(&buttons,&QDialogButtonBox::accepted,&dialog,[&]{try{if(!ready||source!=w_->document_||content!=source->content_id())throw std::runtime_error("Alignment changed. Reopen the translation preview.");auto records=translated_records(*source,*ready,compact);if(compact){auto d=std::make_shared<Document>();std::vector<SequenceId> rowIds;for(std::size_t i=0;i<records.records.size();++i)rowIds.push_back(i+1);d->restore_session(std::move(records.records),rowIds,rowIds.size()+1,source->groups(),source->next_group_id());auto* window=new MainWindow;window->setAttribute(Qt::WA_DeleteOnClose);window->install_document(std::move(d),{},false);window->resultLabel_="Translated proteins";window->update_state();window->show();}else{auto added=source->insert_translations(std::move(records.records),records.sources);w_->view_->refresh();w_->view_->select_ids(added);w_->update_state();}dialog.accept();}catch(const std::exception& e){QMessageBox::warning(&dialog,"Translation",QString::fromUtf8(e.what()));}});restart();dialog.exec();
+    connect(&timer,&QTimer::timeout,&dialog,[&]{
+        try{
+            QElapsedTimer elapsed;
+            elapsed.start();
+            while(elapsed.elapsed()<4){
+                if(!preview->step(*source,2048))continue;
+                ready=preview->result();
+                preview.reset();
+                timer.stop();
+                stats.setText(summary(*ready));
+                std::set<std::string> names;
+                for(const auto& row:source->rows())names.insert(row.name);
+
+                table.setSortingEnabled(false);
+                for(std::size_t i=0;i<ready->rows.size();++i){
+                    const auto& row=ready->rows[i];
+                    const auto& sourceName=source->sequence(row.id).name;
+                    const auto base=sourceName+"_TRANSLATED";
+                    auto name=base;
+                    for(unsigned n=2;names.contains(name);++n)name=base+"_"+std::to_string(n);
+                    names.insert(name);
+
+                    std::size_t stops=0;
+                    for(auto call:row.calls)stops+=(call.flags&DefiniteStop)!=0;
+                    QString aminoAcids;
+                    for(std::size_t j=0;j<std::min<std::size_t>(30,row.calls.size());++j)
+                        aminoAcids+=QChar::fromLatin1(row.calls[j].amino);
+                    if(row.calls.size()>30)aminoAcids+="…";
+
+                    const int at=static_cast<int>(i);
+                    table.setItem(at,0,new QTableWidgetItem(QString::fromStdString(sourceName)));
+                    table.setItem(at,1,new QTableWidgetItem(QString::fromStdString(name)));
+                    table.setItem(at,2,new QTableWidgetItem(aminoAcids));
+                    auto* stopCount=new QTableWidgetItem;
+                    stopCount->setData(Qt::DisplayRole,QVariant::fromValue<qulonglong>(stops));
+                    table.setItem(at,3,stopCount);
+                }
+                table.setSortingEnabled(true);
+                buttons.button(QDialogButtonBox::Ok)->setEnabled(!ready->map.phaseErrors&&!ready->map.codons.empty());
+                return;
+            }
+        }catch(const std::exception& e){
+            timer.stop();
+            stats.setText(QString::fromUtf8(e.what()));
+        }
+    });
+    connect(&code,&QComboBox::currentIndexChanged,&dialog,restart);connect(&frame,&QComboBox::currentIndexChanged,&dialog,restart);connect(&annotations,&QCheckBox::toggled,&dialog,restart);connect(&buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);connect(&buttons,&QDialogButtonBox::accepted,&dialog,[&]{try{if(!ready||source!=w_->document_||content!=source->content_id())throw std::runtime_error("Alignment changed. Reopen the translation preview.");auto records=translated_records(*source,*ready,compact);if(compact){auto d=std::make_shared<Document>();std::vector<SequenceId> rowIds;for(std::size_t i=0;i<records.records.size();++i)rowIds.push_back(i+1);d->restore_session(std::move(records.records),rowIds,rowIds.size()+1,source->groups(),source->next_group_id());auto* window=new MainWindow;window->setAttribute(Qt::WA_DeleteOnClose);window->install_document(std::move(d),{},false);window->resultLabel_="Translated proteins";window->update_state();window->show();}else{auto added=source->insert_translations(std::move(records.records),records.sources);w_->view_->refresh();w_->view_->select_ids(added);w_->update_state();}dialog.accept();}catch(const std::exception& e){QMessageBox::warning(&dialog,"Translation",QString::fromUtf8(e.what()));}});restart();dialog.exec();
 }
 }
