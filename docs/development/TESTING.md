@@ -11,6 +11,12 @@ ctest --test-dir build -C Release --output-on-failure
 
 On Windows the script tools/windows/validate.ps1 can configure/build/test with a specified QtRoot. GUI tests use disposable data and loopback HTTP, never NCBI. Optional installed BLAST+ validation sets KLEIOTIDE_TEST_REAL_BLAST=1 before running kleiotide_local_blast_check. Use isolated test preferences and synthetic/public inputs for external-tool tests.
 
+## 0.31.11 focused acceptance
+
+1. Open a chromatogram in each theme. Check that the square previous and next peak buttons match the height of the imported-call buttons and settings button. Use both arrows before and after toggling the palette.
+2. Run Local BLAST with a long query and subject name. Check all 16 headings in Results. Query and hit numbers, query names, and subject names fit their contents. **Graphic summary** has a little extra room beyond the heading. The remaining columns fit their headings. Sort by a numeric column, resize a column by hand, and repeat the search. Check that the headings, sort order and manual width persist. Check the same width behavior in the NCBI results.
+3. Build the Windows RC1 installer and run the 54 release checks. On Debian 13, install the package, launch from the desktop and verify **Open With**.
+
 ## 0.31.10 focused acceptance
 
 1. Open a chromatogram. Check the square previous and next peak buttons at your usual display scaling. The arrows sit beside the peaks. Switch between SeaView, Kleio and a custom palette in both themes. Check that the peak colors in the navigation buttons and the toolbar chromatogram icon survive theme changes, including when those buttons are disabled. Check that the settings dialog says “Includes calls with two to four peaks.”

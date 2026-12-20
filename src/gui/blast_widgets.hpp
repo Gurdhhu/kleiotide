@@ -34,6 +34,7 @@ public:
             lines.append(QString("%1–%2 · %3%").arg(span.first).arg(span.last).arg(span.identity,0,'f',1));
         return lines.join('\n');
     }
+    QString displayText(const QVariant&,const QLocale&) const override { return {}; }
     void paint(QPainter* painter,const QStyleOptionViewItem& option,const QModelIndex& index) const override {
         QStyledItemDelegate::paint(painter,option,index);
         const auto graphic=index.data(role).value<BlastGraphic>();

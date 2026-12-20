@@ -2,9 +2,18 @@
 
 This record summarizes reported native testing; it is distinct from automated fixture results. Tests not expressly reported remain unestablished.
 
+## 0.31.11 RC 1 testing
+
+Native Windows acceptance is pending. See the [focused checklist](TESTING.md#03111-focused-acceptance).
+
 ## 0.31.10 RC 2 testing
 
-Native Windows acceptance is pending. See the [focused checklist](TESTING.md#03110-focused-acceptance).
+The Windows x64 laptop passed all 54 release tests and built the RC2 installer.
+The tester confirmed the requested changes in the focused checklist except
+Local BLAST results, which lost their headings and column widths during a
+search. The tester also found that the peak navigation buttons were taller
+than their neighbors. Debian installation and desktop integration were outside
+this run.
 
 ## 0.31.10 RC 1 testing
 

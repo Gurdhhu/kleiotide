@@ -4,9 +4,11 @@
 #include <QHeaderView>
 #include <QScopedValueRollback>
 #include <QSortFilterProxyModel>
+#include <QStringList>
 #include <QTableView>
 #include <QTimer>
 #include <algorithm>
+#include <utility>
 #include <vector>
 
 namespace kleiotide {
@@ -14,9 +16,9 @@ namespace {
 
 class PreviewColumns final : public QObject {
 public:
-    PreviewColumns(QTableView* table, std::initializer_list<ColumnWidth> widths)
+    PreviewColumns(QTableView* table, std::vector<ColumnWidth> widths)
         : QObject(table), table_(table), header_(table->horizontalHeader()),
-          widths_(widths), adjusted_(widths.size()), proportional_(widths.size()==0) {
+          widths_(std::move(widths)), adjusted_(widths_.size()), proportional_(widths_.empty()) {
         header_->setStretchLastSection(false);
         header_->setSectionResizeMode(QHeaderView::Interactive);
         header_->setResizeContentsPrecision(-1);
@@ -123,17 +125,18 @@ void size_rename_columns(QTableView* table) {
     new PreviewColumns(table,{});
 }
 
-void size_blast_columns(QTableView* table,bool local) {
+void size_blast_columns(QTableView* table) {
     using enum ColumnWidth;
-    if(local) {
-        size_preview_columns(table,{Contents,Contents,Contents,Heading,Contents,PaddedHeading,
-                                    Heading,Heading,Heading,Heading,Heading,Heading,Heading,Heading,
-                                    Heading,Heading});
-    } else {
-        size_preview_columns(table,{Contents,Contents,Contents,Heading,Contents,Contents,Heading,
-                                    PaddedHeading,Heading,Heading,Heading,Heading,Heading,Heading,
-                                    Heading,Heading,Heading,Heading,Heading,Heading,Heading,Contents});
+    const QStringList fitValues{"Query number","Query sequence","Hit number","GenBank accession",
+                                "Subject sequence name","Species","Sequence release date"};
+    const auto* model=table->model();
+    std::vector<ColumnWidth> widths;
+    widths.reserve(model->columnCount());
+    for(int col=0;col<model->columnCount();++col) {
+        const auto label=model->headerData(col,Qt::Horizontal).toString();
+        widths.push_back(label=="Graphic summary"?PaddedHeading:fitValues.contains(label)?Contents:Heading);
     }
+    new PreviewColumns(table,std::move(widths));
 }
 
 QSortFilterProxyModel* sort_preview_table(QTableView* table) {

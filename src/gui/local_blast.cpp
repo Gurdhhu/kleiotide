@@ -572,7 +572,7 @@ public:
     headers.insert(5,"Graphic summary");
     model.setHorizontalHeaderLabels(headers);
     table->setModel(&model);
-    size_blast_columns(table,true);
+    size_blast_columns(table);
     table->horizontalHeader()->setSortIndicator(-1,Qt::AscendingOrder);
     table->setSortingEnabled(true);
     table->setWordWrap(false);
@@ -923,7 +923,7 @@ public:
       errorOutput.clear();
       hits.clear();
       rows.clear();
-      model.clear();
+      model.removeRows(0,model.rowCount());
       saveTable->setEnabled(false);
       diagnostics->clear();
       record("Executable: " + options.launcher);

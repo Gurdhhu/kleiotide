@@ -401,7 +401,7 @@ public:
     table->setEditTriggers(QAbstractItemView::NoEditTriggers);
     table->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
     table->setItemDelegateForColumn(Table::graphicColumn,new BlastGraphicDelegate(table));
-    size_blast_columns(table,false);
+    size_blast_columns(table);
     resultsLayout->addWidget(table, 1);
     connect(
         table, &QTableView::clicked, this, [this](const QModelIndex &index) {

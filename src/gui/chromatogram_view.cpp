@@ -487,16 +487,23 @@ ChromatogramPanel::ChromatogramPanel(QWidget* parent):QWidget(parent) {
     auto* controls=new QHBoxLayout;choices_=new QComboBox(this);choices_->setObjectName("traceSequence");choices_->setMinimumWidth(180);choices_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     choices_->setPlaceholderText("Select a residue or choose a trace");
     controls->addWidget(new QLabel("Trace:",this));controls->addWidget(choices_,1);
+    int callButtonHeight=0;
     for(const auto& [label,delta]:std::array<std::pair<const char*,int>,2>{{{"‹",-1},{"›",1}}}){
-        auto* button=new QPushButton(label,this);button->setMaximumWidth(30);button->setToolTip(delta<0?"Previous imported call":"Next imported call");connect(button,&QPushButton::clicked,this,[this,delta]{canvas_->step_call(delta);});controls->addWidget(button);
+        auto* button=new QPushButton(label,this);
+        button->setObjectName(delta<0?"previousImportedCall":"nextImportedCall");
+        button->setMaximumWidth(30);
+        button->setToolTip(delta<0?"Previous imported call":"Next imported call");
+        connect(button,&QPushButton::clicked,this,[this,delta]{canvas_->step_call(delta);});
+        controls->addWidget(button);
+        callButtonHeight=std::max(callButtonHeight,button->sizeHint().height());
     }
     auto peakButton=[&](int direction) {
         auto* button=new QPushButton(this);
         button->setObjectName(direction<0?"previousDoublePeak":"nextDoublePeak");
         button->setToolTip(direction<0?"Previous double peak":"Next double peak");
         button->setAccessibleName(button->toolTip());
-        button->setIconSize(QSize(22,22));
-        button->setFixedSize(30,30);
+        button->setIconSize(QSize(18,18));
+        button->setFixedSize(callButtonHeight,callButtonHeight);
         connect(button,&QPushButton::clicked,this,[this,direction]{
             const PeakNavigation options;
             canvas_->step_peak(direction,options.height,options.displacement,options.excludeEdited);
@@ -512,7 +519,7 @@ ChromatogramPanel::ChromatogramPanel(QWidget* parent):QWidget(parent) {
     settings->setAccessibleName("Multiple peak navigation settings");
     settings->setObjectName("peakNavigationSettings");
     settings->setToolTip("Change thresholds for navigating double, triple and quadruple peaks.");
-    settings->setFixedWidth(30);
+    settings->setFixedSize(30,callButtonHeight);
     controls->addWidget(settings);
     connect(settings,&QPushButton::clicked,this,[this]{
         QDialog dialog(this);

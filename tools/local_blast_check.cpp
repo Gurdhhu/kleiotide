@@ -1,5 +1,6 @@
 #include "core/session.hpp"
 #include "gui/app_settings.hpp"
+#include "gui/blast_data.hpp"
 #include "gui/local_blast.hpp"
 #include "test_preferences.hpp"
 #include <QApplication>
@@ -9,6 +10,7 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileDialog>
+#include <QHeaderView>
 #include <QJsonDocument>
 #include <QLabel>
 #include <QLineEdit>
@@ -42,19 +44,33 @@ int main(int argc, char **argv) {
     QTemporaryDir temp;
     need(temp.isValid(), "Temporary directory");
     const bool real = qEnvironmentVariableIsSet("KLEIOTIDE_TEST_REAL_BLAST");
+    const bool fixture = !real && argc > 2;
+    const QString dnaSubject=fixture
+        ? "Nucleotide subject with a long title for checking content-based BLAST column widths"
+        : "DNA subject with spaces";
+    const QString firstQuery=fixture
+        ? "DNA query with a long title for checking content-based BLAST column widths"
+        : "DNA alias A";
     auto settings = AppSettings::instance().values();
     settings.blastnLauncher = QStandardPaths::findExecutable("blastn");
     settings.blastpLauncher = QStandardPaths::findExecutable("blastp");
     settings.makeblastdbLauncher =
         QStandardPaths::findExecutable("makeblastdb");
     if (!real) {
-      // This mode inspects launcher selection without starting a process.
+      // The fixture only runs the nucleotide search.
       settings.blastnLauncher = temp.filePath("blastn");
       settings.blastpLauncher = temp.filePath("blastp");
       settings.blastxLauncher = temp.filePath("blastx");
       settings.tblastnLauncher = temp.filePath("tblastn");
       settings.tblastxLauncher = temp.filePath("tblastx");
       settings.makeblastdbLauncher = temp.filePath("makeblastdb");
+      if(fixture){
+#ifdef Q_OS_WIN
+        settings.blastnLauncher += ".exe";
+#endif
+        need(QFile::copy(QString::fromLocal8Bit(argv[2]),settings.blastnLauncher),
+             "Copy the local BLAST fixture to the selected launcher");
+      }
     }
     need(AppSettings::instance().apply(settings), "Local tool settings");
     const QString protein = "MQIFVKTLTGKTITLEVEPSDTIENVKAKIQDKEGIPPDQQRLIFAGKQL"
@@ -68,7 +84,7 @@ int main(int argc, char **argv) {
       dna += codons[letters.indexOf(c)];
     auto document = std::make_shared<Document>();
     document->load(
-        {{"DNA alias A", dna.toStdString()},
+        {{firstQuery.toStdString(), dna.toStdString()},
          {"DNA alias B", dna.toStdString()},
          {"protein alias", protein.toStdString(), RowKind::Protein}});
     const auto fasta = temp.filePath("source.fasta");
@@ -174,7 +190,7 @@ int main(int argc, char **argv) {
                     {"title", p ? "Protein fixture" : "Nucleotide fixture"},
                     {"names",
                      QJsonObject{{"kseq_1", p ? "protein subject α"
-                                              : "DNA subject with spaces"}}}})
+                                              : dnaSubject}}}})
                 .toJson());
         f.close();
         remember_local_database(targetPath);
@@ -187,6 +203,8 @@ int main(int argc, char **argv) {
     for (const auto &program :
          QStringList{"blastn", "blastp", "blastx", "tblastn", "tblastx"}) {
       stage = 0;
+      const bool runSearch=real || (fixture && program=="blastn");
+      int manualWidth=0;
       deadline.restart();
       QTimer search;
       search.setInterval(10);
@@ -229,13 +247,13 @@ int main(int argc, char **argv) {
                  save->geometry().right()<closeRect.left()&&save->geometry().y()==startRect.y()&&
                  save->geometry().y()==closeRect.y(),"Results footer order is Search, Save table, Close");
             tabs->setCurrentIndex(0);
-            if (!real) {
+            if (!runSearch) {
               search.stop();
               d->reject();
               return;
             }
             child<QPushButton>(*d, "localBlastStart")->click();
-          } else if (stage == 1 &&
+          } else if ((stage == 1 || stage == 2) &&
                      child<QPushButton>(*d, "localBlastStart")->isEnabled()) {
             auto text = child<QLabel>(*d, "localBlastStatus")->text();
             need(text.startsWith("Complete:"), qPrintable(text));
@@ -246,12 +264,43 @@ int main(int argc, char **argv) {
             need(table->model()->index(0, 4).data().toString() ==
                      (program == "blastp" || program == "blastx"
                           ? "protein subject α"
-                          : "DNA subject with spaces"),
+                          : dnaSubject),
                  "Full original subject names restored");
+            auto expectedHeaders=blast_columns(true);
+            expectedHeaders.insert(5,"Graphic summary");
+            auto* header=table->horizontalHeader();
+            for(int col=0;col<expectedHeaders.size();++col){
+              need(table->model()->headerData(col,Qt::Horizontal).toString()==expectedHeaders[col],
+                   "Local BLAST keeps the column labels after a search");
+              need(header->sectionResizeMode(col)==QHeaderView::Interactive,"Local results columns stay manually adjustable");
+            }
+            need(table->isSortingEnabled(),"Local results stay sortable");
+            if(fixture && stage==1){
+              for(int col=0;col<expectedHeaders.size();++col){
+                const int heading=header->sectionSizeHint(col);
+                if(col==5)need(table->columnWidth(col)==heading+20,"Graphic summary has a padded heading width");
+                else if(col<=2 || col==4)need(table->columnWidth(col)>=heading,"Content widths include their headings");
+                else need(table->columnWidth(col)==heading,"Other local results columns fit their headings");
+              }
+              need(table->columnWidth(1)>=table->fontMetrics().horizontalAdvance(firstQuery) &&
+                   table->columnWidth(4)>=table->fontMetrics().horizontalAdvance(dnaSubject),
+                   "Long query and subject names fit their columns");
+              table->sortByColumn(0,Qt::DescendingOrder);
+              need(table->model()->index(0,0).data().toInt()==2,
+                   "Sort by query number moves the corresponding rows");
+              manualWidth=table->columnWidth(4)+35;
+              table->setColumnWidth(4,manualWidth);
+              stage=2;
+              child<QPushButton>(*d,"localBlastStart")->click();
+              return;
+            }
+            if(fixture)need(table->columnWidth(4)==manualWidth &&
+                            table->model()->index(0,0).data().toInt()==2,
+                            "A repeat search keeps both the manual width and current sort order");
             if (argc > 1)
               d->grab().save(QString::fromLocal8Bit(argv[1]) +
                              "/local-results-" + program + ".png");
-            stage = 2;
+            stage = 3;
             search.stop();
             d->reject();
           }
@@ -267,7 +316,7 @@ int main(int argc, char **argv) {
       local_blast_dialog(document, {1, 2, 3},
                          program == "blastp" || program == "tblastn", &owner);
       need(failure.isEmpty(), qPrintable(failure));
-      need(stage == (real ? 2 : 1), "Local workflow completed");
+      need(stage == (runSearch ? 3 : 1), "Local workflow completed");
     }
     if (real)
       need(completedBuilds == 2, "Both real database builds completed");
@@ -275,7 +324,9 @@ int main(int argc, char **argv) {
                          "FASTA/.kleio and GUI searches with "
                          "blastn/blastp/blastx/tblastn/tblastx, exact subject "
                          "names, metrics and typed registry\n"
-                       : "PASS local BLAST UI: five program choices, typed "
+                       : fixture ? "PASS local BLAST fixture: searches and reruns preserve headings, "
+                                   "column width rules, manual adjustments and sorting\n"
+                                 : "PASS local BLAST UI: five program choices, typed "
                          "database registry, executable selection and window "
                          "modality (no BLAST+ dependency)\n");
   } catch (const std::exception &e) {

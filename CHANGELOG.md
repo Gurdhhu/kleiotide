@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.31.11 — testing
+
+- Fit the square peak navigation buttons to the other buttons in the chromatogram panel.
+- Keep Local BLAST result headings during and after a search. Apply the same column sizing rules as in NCBI BLAST and keep manual widths and sorting on reruns.
+
 ## 0.31.10 — testing
 
 - Use square peak navigation buttons with narrower, offset peaks and arrows beside them. Keep trace icon colors consistent across themes and use the same close button in all four panels.

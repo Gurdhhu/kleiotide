@@ -141,7 +141,11 @@ int main(int argc, char** argv) {
         view->navigate_to_cell(1,0);
         auto* next=child<QPushButton>(window,"nextDoublePeak");
         auto* previous=child<QPushButton>(window,"previousDoublePeak");
-        require(next->width()==next->height() && previous->size()==next->size(),"Square navigation buttons");
+        require(next->width()==next->height() && previous->size()==next->size(),
+                "Square navigation buttons");
+        for(const auto* control:{"previousImportedCall","nextImportedCall","peakNavigationSettings"})
+            require(next->height()==child<QPushButton>(window,control)->height(),
+                    "Peak navigation matches the neighboring trace buttons");
         child<QAction>(window,"residuePalette.seaview")->trigger();
         const auto colors=palette_colors(ResiduePalette::SeaView);
         const auto colorPixels=[](const QIcon& icon,const QSize& size,QIcon::Mode mode,const QColor& color) {
